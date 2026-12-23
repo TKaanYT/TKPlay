@@ -1,0 +1,71 @@
+[package]
+name = "tkplay"
+version = "1.8.17"
+description = "TKPlay — Ciel gömülü tarayıcı, reklam engelleyici, eklenti motoru, medya indirici ve oynatıcı"
+authors = ["TKPlay"]
+edition = "2021"
+
+[lib]
+name = "tkplay_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# Yalnızca deneme: kumanda sunucusu sadece bu bilgisayardan erişilir.
+loopback-remote = []
+
+[dependencies]
+tauri = { version = "2", features = ["unstable", "tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "process", "net"] }
+tokio-util = { version = "0.7", features = ["io"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "gzip"] }
+rustfft = "6"
+crc32fast = "1"
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+futures-util = "0.3"
+regex = "1"
+urlencoding = "2"
+if-addrs = "0.13"
+# Uzaktan kumanda şifrelemesi (RustCrypto)
+spake2 = "0.4"
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.2"
+zeroize = "1"
+base64 = "0.22"
+# Bilgisayarda çalan sesi (WASAPI loopback) dinleyip şarkı bulmak için.
+cpal = "0.18"
+# Ses Stüdyosu: DeepFilterNet3 gürültü temizleme modeli. tract sürümü kütüphaneyle aynı kalmalı; yenileri derlenmez.
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
+tract-core = "=0.21.4"
+tract-hir = "=0.21.4"
+tract-onnx = "=0.21.4"
+tract-pulse = "=0.21.4"
+
+[target.'cfg(windows)'.dependencies]
+# Tauri'nin kullandığı WebView2 bağlamalarıyla aynı sürüm: tepsideyken bellek hedefini düşürmek için.
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

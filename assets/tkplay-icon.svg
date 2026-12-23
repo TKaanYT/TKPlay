@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Deep Tempest Abyss Background -->
+    <radialGradient id="bgGrad" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#0d2240" />
+      <stop offset="55%" stop-color="#071226" />
+      <stop offset="100%" stop-color="#030712" />
+    </radialGradient>
+
+    <!-- Rimuru Slime Cyan Core -->
+    <radialGradient id="slimeGrad" cx="42%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#a5f3fc" />
+      <stop offset="28%" stop-color="#22d3ee" />
+      <stop offset="68%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#1e3a8a" />
+    </radialGradient>
+
+    <!-- Inner Luminous Gloss -->
+    <linearGradient id="glossGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="45%" stop-color="#67e8f9" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Great Sage / Raphael Gold -->
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="50%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+
+    <!-- Play Triangle Glow -->
+    <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="65%" stop-color="#e0f2fe" />
+      <stop offset="100%" stop-color="#fde68a" />
+    </linearGradient>
+
+    <!-- Outer Cyan Glow -->
+    <filter id="cyanGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="24" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="10" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded Squircle App Background -->
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#bgGrad)" stroke="#1e3a5f" stroke-width="6" />
+
+  <!-- Subtle Magicule Aura Rings -->
+  <circle cx="512" cy="512" r="415" fill="none" stroke="url(#goldGrad)" stroke-width="4" stroke-opacity="0.45" stroke-dasharray="18 12" />
+  <circle cx="512" cy="512" r="385" fill="none" stroke="#38bdf8" stroke-width="3" stroke-opacity="0.35" />
+
+  <!-- Great Sage / Raphael Octagram Geometric Magic Circle -->
+  <g stroke="url(#goldGrad)" stroke-width="4.5" fill="none" stroke-opacity="0.7" filter="url(#softGlow)">
+    <rect x="242" y="242" width="540" height="540" rx="18" />
+    <rect x="242" y="242" width="540" height="540" rx="18" transform="rotate(45 512 512)" />
+  </g>
+
+  <!-- Cardinal Gold Rune Dots -->
+  <g fill="url(#goldGrad)" filter="url(#softGlow)">
+    <circle cx="512" cy="98" r="10" />
+    <circle cx="512" cy="926" r="10" />
+    <circle cx="98" cy="512" r="10" />
+    <circle cx="926" cy="512" r="10" />
+    <circle cx="220" cy="220" r="7" />
+    <circle cx="804" cy="220" r="7" />
+    <circle cx="220" cy="804" r="7" />
+    <circle cx="804" cy="804" r="7" />
+  </g>
+
+  <!-- Ambient Rimuru Blue Aura -->
+  <ellipse cx="512" cy="545" rx="310" ry="260" fill="#00d4ff" fill-opacity="0.16" filter="url(#cyanGlow)" />
+
+  <!-- Rimuru Slime Silhouette (Sleek Liquid Drop / Slime Dome) -->
+  <path
+    d="M 512 228
+       C 660 228, 792 365, 796 525
+       C 800 668, 704 756, 512 756
+       C 320 756, 224 668, 228 525
+       C 232 365, 364 228, 512 228 Z"
+    fill="url(#slimeGrad)"
+    stroke="#7dd3fc"
+    stroke-width="8"
+    filter="url(#cyanGlow)"
+  />
+
+  <!-- Liquid Specular Highlight on Slime -->
+  <path
+    d="M 480 264
+       C 378 272, 294 360, 274 470
+       C 268 502, 305 516, 326 484
+       C 356 436, 412 346, 502 316
+       C 534 306, 518 260, 480 264 Z"
+    fill="url(#glossGrad)"
+  />
+  <circle cx="352" cy="542" r="18" fill="#e0f2fe" fill-opacity="0.45" />
+
+  <!-- Crisp Glowing Play Emblem inside Slime Core -->
+  <path
+    d="M 444 416
+       L 636 526
+       C 652 535, 652 558, 636 567
+       L 444 677
+       C 428 686, 408 675, 408 656
+       L 408 437
+       C 408 418, 428 407, 444 416 Z"
+    fill="url(#playGrad)"
+    stroke="#fbbf24"
+    stroke-width="6"
+    stroke-linejoin="round"
+    filter="url(#softGlow)"
+  />
+
+  <!-- Floating Magicule Sparkles -->
+  <circle cx="745" cy="308" r="12" fill="#67e8f9" fill-opacity="0.85" />
+  <circle cx="275" cy="316" r="8" fill="#fde047" fill-opacity="0.85" />
+  <circle cx="768" cy="692" r="9" fill="#a78bfa" fill-opacity="0.8" />
+  <circle cx="262" cy="686" r="11" fill="#38bdf8" fill-opacity="0.75" />
+</svg>

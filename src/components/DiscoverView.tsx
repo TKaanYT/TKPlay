@@ -1,0 +1,1429 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import {
+  CheckSquare,
+  ClipboardPaste,
+  Copy,
+  Crop,
+  Download,
+  Eye,
+  FileAudio,
+  FileText,
+  Film,
+  Globe,
+  Headphones,
+  Link2,
+  ListMusic,
+  Loader2,
+  Save,
+  Search,
+  Sparkles,
+  Square,
+  Subtitles,
+  X,
+} from "lucide-react";
+import { api } from "../api";
+import type {
+  AppSettings,
+  AspectRatioOption,
+  DownloadRequest,
+  FitModeOption,
+  MediaInfo,
+  SearchResult,
+  SubtitleTrack,
+  PlaylistSyncStatus,
+} from "../types";
+import {
+  formatBytes,
+  formatDuration,
+  formatViews,
+  isLikelyUrl,
+  normalizeUrl,
+} from "../utils";
+
+interface DiscoverViewProps {
+  settings: AppSettings;
+  externalInspect: {
+    url: string;
+    allowPlaylist: boolean;
+    referer?: string | null;
+    seq: number;
+  } | null;
+  onStartDownload: (req: DownloadRequest) => Promise<void>;
+  onRefreshPlaylists: () => Promise<void>;
+  onRefreshLibrary: () => Promise<void>;
+  onNotify: (kind: "info" | "success" | "error", title: string, message: string) => void;
+}
+
+const ASPECT_RATIO_OPTIONS: { id: AspectRatioOption; label: string }[] = [
+  { id: "original", label: "Orijinal" },
+  { id: "16:9", label: "16:9" },
+  { id: "9:16", label: "9:16 Shorts" },
+  { id: "4:3", label: "4:3" },
+  { id: "1:1", label: "1:1 Kare" },
+  { id: "21:9", label: "21:9" },
+  { id: "custom", label: "Özel (WxH)" },
+];
+
+const FIT_MODES: { id: FitModeOption; label: string }[] = [
+  { id: "crop", label: "Kırp & Doldur" },
+  { id: "pad", label: "Sığdır (Siyah Şerit)" },
+  { id: "stretch", label: "Esnet" },
+];
+
+export const DiscoverView: React.FC<DiscoverViewProps> = ({
+  settings,
+  externalInspect,
+  onStartDownload,
+  onRefreshPlaylists,
+  onRefreshLibrary,
+  onNotify,
+}) => {
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [loadingText, setLoadingText] = useState("");
+  const [mediaInfo, setMediaInfo] = useState<MediaInfo | null>(null);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+
+  const [mode, setMode] = useState<"audio" | "video">(settings.defaultMode);
+  const [selectedVideoHeight, setSelectedVideoHeight] = useState<number>(settings.defaultVideoHeight);
+  const [selectedContainer, setSelectedContainer] = useState<"mp4" | "mkv" | "webm">("mp4");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>("original");
+  const [fitMode, setFitMode] = useState<FitModeOption>("crop");
+  const [customWidth, setCustomWidth] = useState<number>(1440);
+  const [customHeight, setCustomHeight] = useState<number>(1080);
+
+  const [selectedAudioPresetId, setSelectedAudioPresetId] = useState<string>("mp3-320");
+  const [embedThumb, setEmbedThumb] = useState<boolean>(settings.embedThumbnail);
+  const [embedMeta, setEmbedMeta] = useState<boolean>(settings.embedMetadata);
+  const [downloadSubsInVideo, setDownloadSubsInVideo] = useState<boolean>(true);
+
+  const [selectedEntries, setSelectedEntries] = useState<Record<string, boolean>>({});
+  const [playlistFilter, setPlaylistFilter] = useState("");
+  const [visibleEntryLimit, setVisibleEntryLimit] = useState(250);
+  const [createPlaylistFolder, setCreatePlaylistFolder] = useState(true);
+  const [queuing, setQueuing] = useState(false);
+  // Liste senkronu: daha önce indirilmiş parçalar tekrar indirilmez.
+  const [syncMap, setSyncMap] = useState<Record<string, PlaylistSyncStatus>>({});
+  const [syncChecking, setSyncChecking] = useState(false);
+  const [onlyMissing, setOnlyMissing] = useState(true);
+
+  // Subtitle Studio
+  const [showAutoSubs, setShowAutoSubs] = useState(false);
+  const [selectedSubKey, setSelectedSubKey] = useState<string>("");
+  const [subFormat, setSubFormat] = useState<"srt" | "vtt" | "txt">("srt");
+  const [subLoading, setSubLoading] = useState(false);
+  const [subContent, setSubContent] = useState<string>("");
+  const [subEditorOpen, setSubEditorOpen] = useState(false);
+  const [subSearchTerm, setSubSearchTerm] = useState("");
+
+  // Tools
+  const [activeTool, setActiveTool] = useState<"none" | "batch" | "converter">("none");
+  const [batchUrlsText, setBatchUrlsText] = useState("");
+  const [batchMode, setBatchMode] = useState<"audio" | "video">("audio");
+  const [batchHeight, setBatchHeight] = useState<number>(1080);
+  const [batchQueuing, setBatchQueuing] = useState(false);
+
+  const [convInputPath, setConvInputPath] = useState("");
+  const [convFormat, setConvFormat] = useState<"mp3" | "m4a" | "opus" | "flac" | "wav">("mp3");
+  const [convBitrate, setConvBitrate] = useState("320");
+  const [converting, setConverting] = useState(false);
+
+  const visibleSubtitles = useMemo(() => {
+    if (!mediaInfo?.subtitles) return [];
+    const official = mediaInfo.subtitles.filter((s) => !s.isAuto);
+    if (showAutoSubs || official.length === 0) return mediaInfo.subtitles;
+    return official;
+  }, [mediaInfo?.subtitles, showAutoSubs]);
+
+  const selectedSubtitleTrack: SubtitleTrack | undefined = useMemo(() => {
+    return (
+      visibleSubtitles.find((s) => `${s.lang}:${s.isAuto ? "1" : "0"}` === selectedSubKey) ||
+      visibleSubtitles[0]
+    );
+  }, [visibleSubtitles, selectedSubKey]);
+
+  const subMatchCount = useMemo(() => {
+    const q = subSearchTerm.trim().toLowerCase();
+    if (!q || !subContent) return 0;
+    return subContent.toLowerCase().split(q).length - 1;
+  }, [subContent, subSearchTerm]);
+
+  const handleAnalyzeUrl = async (
+    rawUrl: string,
+    allowPlaylist = false,
+    referer?: string | null
+  ) => {
+    const clean = normalizeUrl(rawUrl);
+    setLoading(true);
+    setLoadingText("Formatlar ve altyazılar çözümleniyor...");
+    setSubEditorOpen(false);
+    setSubContent("");
+    try {
+      const info = await api.inspectUrl(clean, allowPlaylist, referer);
+      setMediaInfo(info);
+      setPlaylistFilter("");
+      setVisibleEntryLimit(250);
+      if (info.videoFormats.length > 0) {
+        const preferred =
+          info.videoFormats.find((f) => f.height <= settings.defaultVideoHeight) ||
+          info.videoFormats[0];
+        setSelectedVideoHeight(preferred.height);
+      }
+      if (info.subtitles && info.subtitles.length > 0) {
+        const firstOfficial = info.subtitles.find((s) => !s.isAuto) || info.subtitles[0];
+        setShowAutoSubs(firstOfficial.isAuto);
+        setSelectedSubKey(`${firstOfficial.lang}:${firstOfficial.isAuto ? "1" : "0"}`);
+      } else {
+        setSelectedSubKey("");
+      }
+      if (info.isPlaylist) {
+        const initSel: Record<string, boolean> = {};
+        info.entries.forEach((e) => {
+          initSel[e.id || e.url] = true;
+        });
+        setSelectedEntries(initSel);
+      }
+      onNotify(
+        "success",
+        "Hazır",
+        info.isPlaylist
+          ? `${info.playlistCount} parçalık oynatma listesi yüklendi.`
+          : `"${info.title}" analiz edildi.`
+      );
+    } catch (err) {
+      onNotify("error", "Analiz Hatası", String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (externalInspect && externalInspect.url) {
+      setQuery(externalInspect.url);
+      if (isLikelyUrl(externalInspect.url)) {
+        handleAnalyzeUrl(
+          externalInspect.url,
+          externalInspect.allowPlaylist,
+          externalInspect.referer
+        );
+      } else {
+        handleSearch(externalInspect.url);
+      }
+    }
+  }, [externalInspect?.seq]);
+
+  const handleSearch = async (searchTerm: string) => {
+    const trimmed = searchTerm.trim();
+    if (!trimmed) return;
+    setLoading(true);
+    setLoadingText(`"${trimmed}" aranıyor...`);
+    setMediaInfo(null);
+    try {
+      const results = await api.searchMedia(trimmed, 12);
+      setSearchResults(results);
+      if (results.length === 0) {
+        onNotify("info", "Sonuç Yok", "Eşleşen içerik bulunamadı.");
+      }
+    } catch (err) {
+      onNotify("error", "Arama Hatası", String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const val = query.trim();
+    if (!val) return;
+    if (isLikelyUrl(val)) {
+      await handleAnalyzeUrl(val, false);
+    } else {
+      await handleSearch(val);
+    }
+  };
+
+  const handlePaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setQuery(text.trim());
+        if (isLikelyUrl(text.trim())) {
+          await handleAnalyzeUrl(text.trim(), false);
+        }
+      }
+    } catch {
+      onNotify("info", "Pano", "Ctrl+V ile yapıştırabilirsiniz.");
+    }
+  };
+
+  const buildAspectLabel = () => {
+    if (aspectRatio === "original") return "";
+    if (aspectRatio === "custom") return ` · ${customWidth}×${customHeight}`;
+    return ` · ${aspectRatio}`;
+  };
+
+  const handleConfirmDownload = async () => {
+    if (!mediaInfo) return;
+    setQueuing(true);
+    try {
+      const audioPreset =
+        mediaInfo.audioPresets.find((p) => p.id === selectedAudioPresetId) ||
+        mediaInfo.audioPresets[0];
+      const chosenVideo =
+        mediaInfo.videoFormats.find((v) => v.height === selectedVideoHeight) ||
+        mediaInfo.videoFormats[0];
+
+      const qualityLabel =
+        mode === "audio"
+          ? audioPreset.label
+          : `${chosenVideo?.qualityLabel || `${selectedVideoHeight}p`} · ${selectedContainer.toUpperCase()}${buildAspectLabel()}`;
+
+      if (mediaInfo.isPlaylist && mediaInfo.entries.length > 0) {
+        const picked = mediaInfo.entries.filter((e) => selectedEntries[e.id || e.url]);
+        if (picked.length === 0) {
+          onNotify("info", "Seçim Gerekli", "En az bir parça seçin.");
+          return;
+        }
+        let createdPlaylistId: string | null = null;
+        if (createPlaylistFolder) {
+          try {
+            // Aynı adlı liste daha önce oluşturulduysa onu kullan (eksikler aynı listeye eklenir).
+            const existing = (await api.listPlaylists().catch(() => [])).find(
+              (p) => p.name.trim() === mediaInfo.title.trim()
+            );
+            const pl =
+              existing || (await api.createPlaylist(mediaInfo.title, `${picked.length} parça`));
+            createdPlaylistId = pl.id;
+            await onRefreshPlaylists();
+          } catch {
+            // ignore
+          }
+        }
+        for (const item of picked) {
+          await onStartDownload({
+            url: item.url,
+            title: item.title,
+            uploader: item.uploader,
+            thumbnail: item.thumbnail,
+            duration: item.duration,
+            mode,
+            formatId: null,
+            maxHeight: mode === "video" ? selectedVideoHeight : null,
+            container: mode === "video" ? selectedContainer : null,
+            audioFormat: mode === "audio" ? audioPreset.format : null,
+            audioBitrate: mode === "audio" ? audioPreset.bitrate : null,
+            qualityLabel,
+            embedThumbnail: embedThumb,
+            embedMetadata: embedMeta,
+            outputDir: settings.downloadDir,
+            aspectRatio: mode === "video" ? aspectRatio : null,
+            customWidth: mode === "video" && aspectRatio === "custom" ? customWidth : null,
+            customHeight: mode === "video" && aspectRatio === "custom" ? customHeight : null,
+            fitMode: mode === "video" ? fitMode : null,
+            playlistName: createPlaylistFolder ? mediaInfo.title : null,
+            playlistId: createdPlaylistId,
+            downloadSubtitles: downloadSubsInVideo,
+            referer: mediaInfo.referer || null,
+          });
+        }
+        onNotify("success", "Kuyruğa Eklendi", `${picked.length} parça sırayla indirilecek.`);
+      } else {
+        await onStartDownload({
+          url: mediaInfo.url,
+          title: mediaInfo.title,
+          uploader: mediaInfo.uploader,
+          thumbnail: mediaInfo.thumbnail,
+          duration: mediaInfo.duration,
+          mode,
+          formatId: mode === "video" ? chosenVideo?.formatId ?? null : null,
+          maxHeight: mode === "video" ? selectedVideoHeight : null,
+          container: mode === "video" ? selectedContainer : null,
+          audioFormat: mode === "audio" ? audioPreset.format : null,
+          audioBitrate: mode === "audio" ? audioPreset.bitrate : null,
+          qualityLabel,
+          embedThumbnail: embedThumb,
+          embedMetadata: embedMeta,
+          outputDir: settings.downloadDir,
+          aspectRatio: mode === "video" ? aspectRatio : null,
+          customWidth: mode === "video" && aspectRatio === "custom" ? customWidth : null,
+          customHeight: mode === "video" && aspectRatio === "custom" ? customHeight : null,
+          fitMode: mode === "video" ? fitMode : null,
+          downloadSubtitles: downloadSubsInVideo,
+          referer: mediaInfo.referer || null,
+        });
+      }
+    } finally {
+      setQueuing(false);
+    }
+  };
+
+  const handleDownloadSubtitleDirect = async () => {
+    if (!mediaInfo || !selectedSubtitleTrack) return;
+    setSubLoading(true);
+    try {
+      const text = await api.fetchSubtitleContent(
+        mediaInfo.url,
+        selectedSubtitleTrack.lang,
+        selectedSubtitleTrack.isAuto,
+        subFormat
+      );
+      const savedPath = await api.exportSubtitleFile(
+        mediaInfo.title,
+        selectedSubtitleTrack.lang,
+        subFormat,
+        text,
+        settings.downloadDir
+      );
+      onNotify("success", "Altyazı İndirildi", savedPath);
+    } catch (err) {
+      onNotify("error", "Altyazı Hatası", String(err));
+    } finally {
+      setSubLoading(false);
+    }
+  };
+
+  const handleOpenSubtitleStudio = async () => {
+    if (!mediaInfo || !selectedSubtitleTrack) return;
+    setSubLoading(true);
+    try {
+      const text = await api.fetchSubtitleContent(
+        mediaInfo.url,
+        selectedSubtitleTrack.lang,
+        selectedSubtitleTrack.isAuto,
+        subFormat
+      );
+      setSubContent(text);
+      setSubEditorOpen(true);
+    } catch (err) {
+      onNotify("error", "Altyazı Okunamadı", String(err));
+    } finally {
+      setSubLoading(false);
+    }
+  };
+
+  const handleSaveEditedSubtitle = async () => {
+    if (!mediaInfo || !selectedSubtitleTrack || !subContent.trim()) return;
+    try {
+      const savedPath = await api.exportSubtitleFile(
+        mediaInfo.title,
+        selectedSubtitleTrack.lang,
+        subFormat,
+        subContent,
+        settings.downloadDir
+      );
+      onNotify("success", "Altyazı Kaydedildi", savedPath);
+    } catch (err) {
+      onNotify("error", "Kayıt Hatası", String(err));
+    }
+  };
+
+  const handleQueueBatchUrls = async () => {
+    const urls = batchUrlsText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => isLikelyUrl(l))
+      .map(normalizeUrl);
+
+    if (urls.length === 0) {
+      onNotify("info", "Link Yok", "Her satıra geçerli bir link yapıştırın.");
+      return;
+    }
+
+    setBatchQueuing(true);
+    try {
+      for (let i = 0; i < urls.length; i++) {
+        const u = urls[i];
+        await onStartDownload({
+          url: u,
+          title: `Toplu Bağlantı #${i + 1}`,
+          uploader: new URL(u).hostname.replace(/^www\./, ""),
+          mode: batchMode,
+          maxHeight: batchMode === "video" ? batchHeight : null,
+          container: batchMode === "video" ? "mp4" : null,
+          audioFormat: batchMode === "audio" ? "mp3" : null,
+          audioBitrate: batchMode === "audio" ? "320" : null,
+          qualityLabel: batchMode === "audio" ? "MP3 · 320 kbps" : `${batchHeight}p · MP4`,
+          embedThumbnail: settings.embedThumbnail,
+          embedMetadata: settings.embedMetadata,
+          outputDir: settings.downloadDir,
+        });
+      }
+      setBatchUrlsText("");
+      setActiveTool("none");
+      onNotify("success", "Toplu Kuyruk", `${urls.length} link sıraya eklendi.`);
+    } finally {
+      setBatchQueuing(false);
+    }
+  };
+
+  const handlePickConvertFile = async () => {
+    try {
+      const picked = await open({
+        multiple: false,
+        title: "Video Seçin",
+        filters: [
+          { name: "Video Dosyaları", extensions: ["mp4", "mkv", "webm", "mov", "avi", "m4v", "flv"] },
+        ],
+      });
+      if (typeof picked === "string") setConvInputPath(picked);
+    } catch (err) {
+      onNotify("error", "Dosya Seçilemedi", String(err));
+    }
+  };
+
+  const handleConvertLocal = async () => {
+    if (!convInputPath.trim()) return;
+    setConverting(true);
+    try {
+      const item = await api.convertLocalToAudio(
+        convInputPath,
+        convFormat,
+        convBitrate,
+        settings.downloadDir
+      );
+      await onRefreshLibrary();
+      onNotify("success", "Dönüştürüldü", `${item.title}.${convFormat} kütüphaneye eklendi.`);
+      setConvInputPath("");
+    } catch (err) {
+      onNotify("error", "Dönüştürme Hatası", String(err));
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const urlDetected = isLikelyUrl(query);
+  // Liste açıldığında (veya mod / klasör seçeneği değişince) diskteki dosyalarla karşılaştır.
+  useEffect(() => {
+    if (!mediaInfo?.isPlaylist || mediaInfo.entries.length === 0) {
+      setSyncMap({});
+      return;
+    }
+    let cancelled = false;
+    setSyncChecking(true);
+    api
+      .checkPlaylistDownloads(
+        mediaInfo.entries.map((e) => ({ id: e.id || "", url: e.url, title: e.title })),
+        mode,
+        createPlaylistFolder ? mediaInfo.title : null,
+        settings.downloadDir || null
+      )
+      .then((rows) => {
+        if (cancelled) return;
+        const map: Record<string, PlaylistSyncStatus> = {};
+        rows.forEach((r) => (map[r.key] = r));
+        setSyncMap(map);
+        if (onlyMissing) {
+          setSelectedEntries((prev) => {
+            const next = { ...prev };
+            for (const r of rows) if (r.state !== "missing") next[r.key] = false;
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSyncMap({});
+      })
+      .finally(() => {
+        if (!cancelled) setSyncChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaInfo, mode, createPlaylistFolder, settings.downloadDir]);
+
+  const syncCounts = useMemo(() => {
+    const values = Object.values(syncMap);
+    const have = values.filter((v) => v.state === "library" || v.state === "file").length;
+    const queued = values.filter((v) => v.state === "queued").length;
+    return { have, queued, missing: values.length - have - queued };
+  }, [syncMap]);
+
+  const selectOnlyMissing = () => {
+    if (!mediaInfo) return;
+    const next: Record<string, boolean> = {};
+    mediaInfo.entries.forEach((e) => {
+      const key = e.id || e.url;
+      const st = syncMap[key]?.state;
+      next[key] = !st || st === "missing";
+    });
+    setSelectedEntries(next);
+  };
+
+  const filteredEntries = useMemo(() => {
+    if (!mediaInfo?.entries) return [];
+    const q = playlistFilter.trim().toLowerCase();
+    if (!q) return mediaInfo.entries;
+    return mediaInfo.entries.filter(
+      (e) => e.title.toLowerCase().includes(q) || e.uploader.toLowerCase().includes(q)
+    );
+  }, [mediaInfo?.entries, playlistFilter]);
+
+  return (
+    <div className="space-y-5 pb-8">
+      {/* Clean Compact Command Bar */}
+      <section className="tk-panel rounded-2xl p-4 space-y-3">
+        <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+              {urlDetected ? <Globe className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+            </div>
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Video, müzik veya oynatma listesi linki yapıştır ya da ara..."
+              className="tk-input w-full h-11 pl-10 pr-24 rounded-xl text-sm"
+            />
+            <button
+              type="button"
+              onClick={handlePaste}
+              className="tk-btn-ghost absolute right-2 top-1/2 -translate-y-1/2 h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer"
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              <span>Yapıştır</span>
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading || !query.trim()}
+            className="tk-btn-primary h-11 px-6 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-45 cursor-pointer shrink-0"
+          >
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : urlDetected ? (
+              <Sparkles className="w-4 h-4" />
+            ) : (
+              <Search className="w-4 h-4" />
+            )}
+            <span>{urlDetected ? "Çözümle" : "Ara"}</span>
+          </button>
+        </form>
+
+        {/* Compact Tool Toggles */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTool((t) => (t === "batch" ? "none" : "batch"))}
+              className={`h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                activeTool === "batch" ? "tk-chip-active" : "tk-chip"
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Çoklu Link</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool((t) => (t === "converter" ? "none" : "converter"))}
+              className={`h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                activeTool === "converter" ? "tk-chip-active" : "tk-chip"
+              }`}
+            >
+              <FileAudio className="w-3.5 h-3.5" />
+              <span>Video → Ses</span>
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-500 hidden sm:inline">
+            YouTube, SoundCloud, TikTok, Instagram, X & 1000+ site
+          </span>
+        </div>
+
+        {activeTool === "batch" && (
+          <div className="p-3.5 rounded-xl bg-black/30 border border-white/[0.08] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-white">Her satıra 1 link yapıştır</span>
+              <button
+                type="button"
+                onClick={() => setActiveTool("none")}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              value={batchUrlsText}
+              onChange={(e) => setBatchUrlsText(e.target.value)}
+              placeholder={"https://www.youtube.com/watch?v=...\nhttps://www.youtube.com/shorts/..."}
+              className="tk-input w-full p-2.5 rounded-lg text-xs font-mono"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <select
+                  value={batchMode}
+                  onChange={(e) => setBatchMode(e.target.value as "audio" | "video")}
+                  className="tk-input h-8 px-2.5 rounded-lg text-xs"
+                >
+                  <option value="audio">Müzik (MP3 · 320k)</option>
+                  <option value="video">Video (MP4)</option>
+                </select>
+                {batchMode === "video" && (
+                  <select
+                    value={batchHeight}
+                    onChange={(e) => setBatchHeight(Number(e.target.value))}
+                    className="tk-input h-8 px-2.5 rounded-lg text-xs"
+                  >
+                    <option value={2160}>4K</option>
+                    <option value={1080}>1080p</option>
+                    <option value={720}>720p</option>
+                    <option value={480}>480p</option>
+                  </select>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={batchQueuing}
+                onClick={handleQueueBatchUrls}
+                className="tk-btn-primary h-8 px-4 rounded-lg text-xs cursor-pointer disabled:opacity-50"
+              >
+                {batchQueuing ? "Ekleniyor..." : "Sıraya Ekle"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTool === "converter" && (
+          <div className="p-3.5 rounded-xl bg-black/30 border border-white/[0.08] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-white">Yerel Video → Ses Dönüştürücü</span>
+              <button
+                type="button"
+                onClick={() => setActiveTool("none")}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                readOnly
+                value={convInputPath}
+                placeholder="Video dosyası seç..."
+                className="tk-input flex-1 min-w-48 h-9 px-3 rounded-lg text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={handlePickConvertFile}
+                className="tk-btn-ghost h-9 px-3.5 rounded-lg text-xs cursor-pointer"
+              >
+                Seç
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <select
+                  value={convFormat}
+                  onChange={(e) => setConvFormat(e.target.value as typeof convFormat)}
+                  className="tk-input h-8 px-2.5 rounded-lg text-xs uppercase"
+                >
+                  <option value="mp3">MP3</option>
+                  <option value="m4a">M4A</option>
+                  <option value="opus">OPUS</option>
+                  <option value="flac">FLAC</option>
+                  <option value="wav">WAV</option>
+                </select>
+                {convFormat === "mp3" && (
+                  <select
+                    value={convBitrate}
+                    onChange={(e) => setConvBitrate(e.target.value)}
+                    className="tk-input h-8 px-2.5 rounded-lg text-xs"
+                  >
+                    <option value="320">320 kbps</option>
+                    <option value="192">192 kbps</option>
+                    <option value="128">128 kbps</option>
+                  </select>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={converting || !convInputPath}
+                onClick={handleConvertLocal}
+                className="tk-btn-accent h-8 px-4 rounded-lg text-xs cursor-pointer disabled:opacity-50"
+              >
+                {converting ? "Dönüştürülüyor..." : "Dönüştür"}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {loading && (
+        <div className="tk-panel rounded-2xl p-8 flex flex-col items-center justify-center gap-2.5">
+          <Loader2 className="w-7 h-7 animate-spin" style={{ color: "var(--tk-primary)" }} />
+          <p className="text-xs font-medium text-slate-300">{loadingText}</p>
+        </div>
+      )}
+
+      {/* Analyzed Media Panel */}
+      {!loading && mediaInfo && (
+        <section className="tk-panel rounded-2xl p-5 space-y-5">
+          {/* Media Preview Header */}
+          <div className="flex flex-col md:flex-row gap-4">
+            <div className="relative w-full md:w-64 aspect-video rounded-xl overflow-hidden bg-black/50 border border-white/10 shrink-0">
+              {mediaInfo.thumbnail ? (
+                <img src={mediaInfo.thumbnail} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-600">
+                  <Film className="w-10 h-10" />
+                </div>
+              )}
+              {mediaInfo.duration && (
+                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/80 text-[11px] font-mono text-white">
+                  {formatDuration(mediaInfo.duration)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+              <div>
+                <h2 className="text-base md:text-lg font-bold text-white leading-snug line-clamp-2">
+                  {mediaInfo.title}
+                </h2>
+                <div className="flex flex-wrap items-center gap-2.5 mt-1.5 text-xs text-slate-400">
+                  <span className="text-slate-200 font-medium">{mediaInfo.uploader}</span>
+                  <span>·</span>
+                  <span>{mediaInfo.extractor}</span>
+                  {mediaInfo.viewCount && (
+                    <>
+                      <span>·</span>
+                      <span className="flex items-center gap-1">
+                        <Eye className="w-3.5 h-3.5" />
+                        {formatViews(mediaInfo.viewCount)}
+                      </span>
+                    </>
+                  )}
+                  {mediaInfo.isPlaylist && (
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 text-white font-semibold">
+                      {mediaInfo.playlistCount} parça
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {!mediaInfo.isPlaylist && mediaInfo.url.includes("list=") && (
+                <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-300">
+                    Bu bağlantı bir oynatma listesine ait.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleAnalyzeUrl(mediaInfo.url, true)}
+                    className="tk-btn-accent h-7 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ListMusic className="w-3.5 h-3.5" />
+                    <span>Tüm Listeyi Yükle</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Mode Tabs + Flags */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.07]">
+            <div className="inline-flex p-1 rounded-xl bg-black/30 border border-white/[0.08] gap-1">
+              <button
+                type="button"
+                onClick={() => setMode("audio")}
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                  mode === "audio" ? "tk-chip-active" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Headphones className="w-3.5 h-3.5" />
+                <span>Müzik / Ses</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("video")}
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                  mode === "video" ? "tk-chip-active" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>Video</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={embedThumb}
+                  onChange={(e) => setEmbedThumb(e.target.checked)}
+                  className="accent-white w-3.5 h-3.5"
+                />
+                <span>Kapak Resmi</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={embedMeta}
+                  onChange={(e) => setEmbedMeta(e.target.checked)}
+                  className="accent-white w-3.5 h-3.5"
+                />
+                <span>Meta Veri</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={downloadSubsInVideo}
+                  onChange={(e) => setDownloadSubsInVideo(e.target.checked)}
+                  className="accent-white w-3.5 h-3.5"
+                />
+                <span>
+                  {mode === "audio" ? "Altyazı / Sözlerle İndir (.lrc/.srt)" : "Altyazı ile İndir"}
+                </span>
+              </label>
+            </div>
+          </div>
+
+          {/* Formats Grid */}
+          {mode === "audio" ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+              {mediaInfo.audioPresets.map((preset) => {
+                const active = selectedAudioPresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setSelectedAudioPresetId(preset.id)}
+                    className={`p-3 rounded-xl text-left cursor-pointer ${
+                      active ? "tk-chip-active" : "tk-chip"
+                    }`}
+                  >
+                    <p className="font-semibold text-xs sm:text-sm text-white">{preset.label}</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">
+                      {preset.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">Çözünürlük</span>
+                <div className="flex items-center gap-1">
+                  {(["mp4", "mkv", "webm"] as const).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setSelectedContainer(c)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold uppercase cursor-pointer ${
+                        selectedContainer === c ? "tk-chip-active" : "tk-chip"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                {mediaInfo.videoFormats.map((fmt) => {
+                  const active = selectedVideoHeight === fmt.height;
+                  return (
+                    <button
+                      key={fmt.height}
+                      type="button"
+                      onClick={() => setSelectedVideoHeight(fmt.height)}
+                      className={`p-3 rounded-xl text-left cursor-pointer ${
+                        active ? "tk-chip-active" : "tk-chip"
+                      }`}
+                    >
+                      <p className="font-semibold text-xs sm:text-sm text-white">{fmt.qualityLabel}</p>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+                        <span>{fmt.fps ? `${Math.round(fmt.fps)} FPS` : "Auto"}</span>
+                        <span className="font-mono">{formatBytes(fmt.filesizeApprox)}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Clean Aspect Ratio Row */}
+              <div className="p-3.5 rounded-xl bg-black/25 border border-white/[0.07] space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Crop className="w-3.5 h-3.5" style={{ color: "var(--tk-primary)" }} />
+                  <span>En-Boy Oranı (FFmpeg)</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ASPECT_RATIO_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAspectRatio(opt.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                        aspectRatio === opt.id ? "tk-chip-active" : "tk-chip"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {aspectRatio === "custom" && (
+                  <div className="flex items-center gap-2 pt-1 text-xs">
+                    <input
+                      type="number"
+                      min={128}
+                      max={3840}
+                      step={2}
+                      value={customWidth}
+                      onChange={(e) => setCustomWidth(Number(e.target.value) || 1280)}
+                      className="tk-input w-24 h-8 px-2.5 rounded-lg font-mono"
+                    />
+                    <span className="text-slate-500">×</span>
+                    <input
+                      type="number"
+                      min={128}
+                      max={3840}
+                      step={2}
+                      value={customHeight}
+                      onChange={(e) => setCustomHeight(Number(e.target.value) || 720)}
+                      className="tk-input w-24 h-8 px-2.5 rounded-lg font-mono"
+                    />
+                  </div>
+                )}
+
+                {aspectRatio !== "original" && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] text-slate-400 mr-1">Sığdırma:</span>
+                    {FIT_MODES.map((fm) => (
+                      <button
+                        key={fm.id}
+                        type="button"
+                        onClick={() => setFitMode(fm.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                          fitMode === fm.id ? "tk-chip-active" : "tk-chip"
+                        }`}
+                      >
+                        {fm.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* YouTube Subtitle Studio */}
+          {!mediaInfo.isPlaylist && (
+            <div className="p-3.5 rounded-xl bg-black/25 border border-white/[0.07] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Subtitles className="w-3.5 h-3.5" style={{ color: "var(--tk-secondary)" }} />
+                  <span>YouTube Altyazıları</span>
+                </span>
+                {mediaInfo.subtitles.length > 0 && (
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showAutoSubs}
+                      onChange={(e) => setShowAutoSubs(e.target.checked)}
+                      className="accent-white w-3 h-3"
+                    />
+                    <span>Otomatik altyazılar</span>
+                  </label>
+                )}
+              </div>
+
+              {visibleSubtitles.length === 0 ? (
+                <p className="text-[11px] text-slate-500">
+                  Resmi altyazı yok — otomatik altyazıları açmak için kutuyu işaretleyebilirsin.
+                </p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={
+                      selectedSubtitleTrack
+                        ? `${selectedSubtitleTrack.lang}:${selectedSubtitleTrack.isAuto ? "1" : "0"}`
+                        : ""
+                    }
+                    onChange={(e) => setSelectedSubKey(e.target.value)}
+                    className="tk-input h-8 px-2.5 rounded-lg text-xs min-w-44"
+                  >
+                    {visibleSubtitles.map((s) => {
+                      const key = `${s.lang}:${s.isAuto ? "1" : "0"}`;
+                      return (
+                        <option key={key} value={key}>
+                          {s.name} ({s.lang}) {s.isAuto ? "· Oto" : "· Resmi"}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <div className="inline-flex rounded-lg bg-black/40 border border-white/10 p-0.5">
+                    {(["srt", "vtt", "txt"] as const).map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => setSubFormat(fmt)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase cursor-pointer ${
+                          subFormat === fmt ? "tk-chip-active" : "text-slate-400"
+                        }`}
+                      >
+                        .{fmt}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={subLoading}
+                    onClick={handleDownloadSubtitleDirect}
+                    className="tk-btn-ghost h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {subLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>İndir</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={subLoading}
+                    onClick={handleOpenSubtitleStudio}
+                    className="tk-btn-accent h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Oku & Düzenle</span>
+                  </button>
+                </div>
+              )}
+
+              {subEditorOpen && (
+                <div className="pt-2 space-y-2 border-t border-white/[0.08]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-48">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={subSearchTerm}
+                        onChange={(e) => setSubSearchTerm(e.target.value)}
+                        placeholder="Metinde ara..."
+                        className="tk-input w-full h-8 pl-8 pr-16 rounded-lg text-xs"
+                      />
+                      {subSearchTerm.trim() && (
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-300">
+                          {subMatchCount}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(subContent);
+                        onNotify("success", "Kopyalandı", "Panoya kopyalandı.");
+                      }}
+                      className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Kopyala</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveEditedSubtitle}
+                      className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Kaydet</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubEditorOpen(false)}
+                      className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <textarea
+                    rows={8}
+                    value={subContent}
+                    onChange={(e) => setSubContent(e.target.value)}
+                    className="tk-input w-full p-2.5 rounded-lg text-xs font-mono leading-relaxed"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Playlist Track Selector */}
+          {mediaInfo.isPlaylist && mediaInfo.entries.length > 0 && (
+            <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="font-semibold text-white">
+                    {Object.values(selectedEntries).filter(Boolean).length} / {mediaInfo.entries.length} seçili
+                  </span>
+                  <label
+                    className="flex items-center gap-1.5 text-slate-300 cursor-pointer"
+                    title="Daha önce indirdiğin parçaları otomatik olarak seçimden çıkarır"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={onlyMissing}
+                      onChange={(e) => {
+                        setOnlyMissing(e.target.checked);
+                        if (e.target.checked) selectOnlyMissing();
+                      }}
+                      className="accent-white w-3.5 h-3.5"
+                    />
+                    <span>Sadece eksikleri indir</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={createPlaylistFolder}
+                      onChange={(e) => setCreatePlaylistFolder(e.target.checked)}
+                      className="accent-white w-3.5 h-3.5"
+                    />
+                    <span>Ayrı klasör & Çalma Listesi</span>
+                  </label>
+                </div>
+                <div className="flex items-center gap-2 text-xs">
+                  <input
+                    type="text"
+                    value={playlistFilter}
+                    onChange={(e) => setPlaylistFilter(e.target.value)}
+                    placeholder="Filtrele..."
+                    className="tk-input h-7 px-2.5 rounded-lg text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const all: Record<string, boolean> = {};
+                      mediaInfo.entries.forEach((e) => (all[e.id || e.url] = true));
+                      setSelectedEntries(all);
+                    }}
+                    className="text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    Tümü
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEntries({})}
+                    className="text-slate-500 hover:text-white cursor-pointer"
+                  >
+                    Temizle
+                  </button>
+                </div>
+              </div>
+
+              {(syncChecking || syncCounts.have > 0 || syncCounts.queued > 0) && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] px-2.5 py-2 rounded-lg bg-black/25 border border-white/[0.07]">
+                  {syncChecking ? (
+                    <span className="text-slate-400">Klasördeki dosyalarla karşılaştırılıyor...</span>
+                  ) : (
+                    <>
+                      <span className="text-emerald-300">{syncCounts.have} parça zaten indirilmiş</span>
+                      {syncCounts.queued > 0 && (
+                        <span className="text-amber-300">· {syncCounts.queued} kuyrukta</span>
+                      )}
+                      <span className="text-white font-semibold">· {syncCounts.missing} eksik</span>
+                      <button
+                        type="button"
+                        onClick={selectOnlyMissing}
+                        className="ml-auto text-slate-300 hover:text-white underline cursor-pointer"
+                      >
+                        Sadece eksikleri seç
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="max-h-[460px] overflow-y-auto space-y-1 pr-1">
+                {filteredEntries.slice(0, visibleEntryLimit).map((entry, idx) => {
+                  const key = entry.id || entry.url;
+                  const checked = !!selectedEntries[key];
+                  const sync = syncMap[key]?.state;
+                  return (
+                    <div
+                      key={key + idx}
+                      onClick={() =>
+                        setSelectedEntries((prev) => ({ ...prev, [key]: !prev[key] }))
+                      }
+                      className={`flex items-center gap-2.5 p-2 rounded-lg border cursor-pointer ${
+                        checked ? "tk-chip-active" : "bg-black/20 border-transparent hover:border-white/10"
+                      }`}
+                    >
+                      {checked ? (
+                        <CheckSquare className="w-4 h-4 shrink-0" style={{ color: "var(--tk-primary)" }} />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-600 shrink-0" />
+                      )}
+                      <span className="text-[11px] font-mono text-slate-500 w-8 shrink-0">
+                        {idx + 1}.
+                      </span>
+                      {entry.thumbnail && (
+                        <img
+                          src={entry.thumbnail}
+                          alt=""
+                          loading="lazy"
+                          className="w-10 h-7 rounded object-cover shrink-0 bg-black/40"
+                        />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-white truncate">{entry.title}</p>
+                        <p className="text-[10px] text-slate-400 truncate">{entry.uploader}</p>
+                      </div>
+                      {(sync === "library" || sync === "file") && (
+                        <span
+                          title={syncMap[key]?.filePath || ""}
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 shrink-0"
+                        >
+                          İndirilmiş
+                        </span>
+                      )}
+                      {sync === "queued" && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 shrink-0">
+                          Kuyrukta
+                        </span>
+                      )}
+                      <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                        {formatDuration(entry.duration)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {filteredEntries.length > visibleEntryLimit && (
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleEntryLimit((n) => n + 250)}
+                    className="tk-btn-ghost h-8 px-3.5 rounded-lg text-xs cursor-pointer"
+                  >
+                    +250 Şarkı Daha Göster ({filteredEntries.length - visibleEntryLimit} kaldı)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleEntryLimit(filteredEntries.length)}
+                    className="tk-btn-accent h-8 px-3.5 rounded-lg text-xs cursor-pointer"
+                  >
+                    Tümünü Göster ({filteredEntries.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer CTA */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.07]">
+            <span className="text-[11px] text-slate-500 font-mono truncate max-w-md">
+              {settings.downloadDir}
+            </span>
+            <button
+              type="button"
+              disabled={queuing}
+              onClick={handleConfirmDownload}
+              className="tk-btn-primary h-10 px-6 rounded-xl text-xs sm:text-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {queuing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              <span>
+                {mediaInfo.isPlaylist
+                  ? "Seçilenleri Sırayla İndir"
+                  : mode === "audio"
+                    ? "Müziği İndir"
+                    : "Videoyu İndir"}
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Clean Search Results Grid (Download Only) */}
+      {!loading && searchResults.length > 0 && (
+        <section className="space-y-3">
+          <p className="text-xs font-semibold text-slate-400">
+            Arama Sonuçları ({searchResults.length})
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            {searchResults.map((item) => (
+              <div key={item.id} className="tk-card rounded-xl overflow-hidden flex flex-col group">
+                <div
+                  onClick={() => {
+                    setQuery(item.url);
+                    handleAnalyzeUrl(item.url, false);
+                  }}
+                  className="relative aspect-video bg-black/50 overflow-hidden cursor-pointer"
+                >
+                  {item.thumbnail ? (
+                    <img
+                      src={item.thumbnail}
+                      alt=""
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-slate-600">
+                      <Film className="w-8 h-8" />
+                    </div>
+                  )}
+                  {item.duration && (
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
+                      {formatDuration(item.duration)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <h3 title={item.title} className="text-xs font-semibold text-white line-clamp-2">
+                      {item.title}
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-1 truncate">{item.uploader}</p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onStartDownload({
+                          url: item.url,
+                          title: item.title,
+                          uploader: item.uploader,
+                          thumbnail: item.thumbnail,
+                          duration: item.duration,
+                          mode: "audio",
+                          audioFormat: "mp3",
+                          audioBitrate: "320",
+                          qualityLabel: "MP3 · 320 kbps",
+                          embedThumbnail: settings.embedThumbnail,
+                          embedMetadata: settings.embedMetadata,
+                          outputDir: settings.downloadDir,
+                        })
+                      }
+                      className="tk-btn-ghost py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Headphones className="w-3 h-3" />
+                      <span>MP3</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery(item.url);
+                        handleAnalyzeUrl(item.url, false);
+                      }}
+                      className="tk-btn-primary py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>İndir</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TKPlay",
+  "version": "1.8.17",
+  "identifier": "com.tkplay.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "TKPlay — Ciel",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 620,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "decorations": true,
+        "backgroundColor": "#050a14"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "fileAssociations": [
+      {
+        "ext": ["mp4", "mkv", "webm", "mov", "m4v", "avi"],
+        "name": "TKPlay Video",
+        "description": "TKPlay Video Dosyası",
+        "mimeType": "video/mp4",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": ["mp3", "m4a", "flac", "wav", "ogg", "opus", "aac"],
+        "name": "TKPlay Müzik",
+        "description": "TKPlay Ses Dosyası",
+        "mimeType": "audio/mpeg",
+        "role": "Viewer",
+        "rank": "Default"
+      }
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "TKPlay",
+    "category": "Music",
+    "shortDescription": "TKPlay — Ciel gömülü tarayıcı, medya indirici ve müzik/video oynatıcı",
+    "longDescription": "Tensura (Ciel) temalı, Rust ile optimize edilmiş reklamsız gömülü tarayıcı, yüksek hızlı medya indirici, klasör/karma oynatma listesi yöneticisi ve video/müzik oynatıcı.",
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "languages": ["Turkish", "English"],
+        "installMode": "currentUser",
+        "compression": "lzma"
+      }
+    }
+  }
+}
