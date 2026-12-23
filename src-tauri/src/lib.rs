@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod browser;
 mod copyright;
 mod db;
@@ -15,6 +17,7 @@ mod studio;
 mod tray;
 mod youtube_fast;
 
+use crate::i18n::pick;
 use browser::EmbeddedBrowserManager;
 use db::Database;
 use downloader::DownloadManager;
@@ -100,7 +103,7 @@ async fn inspect_url(
 ) -> Result<MediaInfo, String> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
-        return Err("Lütfen geçerli bir video veya müzik bağlantısı girin.".into());
+        return Err(tx!("Enter a valid video or music link.", "Lütfen geçerli bir video veya müzik bağlantısı girin."));
     }
     let settings = state.db.load_settings();
     engine::inspect_url(
@@ -159,7 +162,7 @@ async fn prefetch_stream(app: AppHandle, state: State<'_, AppState>, url: String
     Ok(())
 }
 
-/// Yerel dosya ve kapak adreslerinin gizli anahtarlı kökü.
+/// The root, with its secret key, for the addresses of local files and covers.
 #[tauri::command]
 fn get_media_base(state: State<'_, AppState>) -> String {
     state.proxy.base.clone()
@@ -177,7 +180,7 @@ async fn launch_installer_upgrade(
 ) -> Result<(), String> {
     let p = PathBuf::from(installer_path.trim());
     if !p.is_file() {
-        return Err("Seçilen kurulum dosyası bulunamadı.".into());
+        return Err(tx!("The chosen setup file wasn't found.", "Seçilen kurulum dosyası bulunamadı."));
     }
     let ext = p
         .extension()
@@ -185,11 +188,11 @@ async fn launch_installer_upgrade(
         .unwrap_or("")
         .to_ascii_lowercase();
     if ext != "exe" {
-        return Err("Lütfen geçerli bir TKPlay kurulum (.exe) dosyası seçin.".into());
+        return Err(tx!("Choose a valid TKPlay setup (.exe) file.", "Lütfen geçerli bir TKPlay kurulum (.exe) dosyası seçin."));
     }
     std::process::Command::new(&p)
         .spawn()
-        .map_err(|e| format!("Güncelleme kurulumu başlatılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't start the update: {e}", "Güncelleme kurulumu başlatılamadı: {e}"))?;
 
     // Give the installer a brief moment to spawn, then close running TKPlay so files update cleanly
     let app_clone = app.clone();
@@ -204,7 +207,7 @@ async fn launch_installer_upgrade(
 async fn backup_database(state: State<'_, AppState>, target_dir: String) -> Result<String, String> {
     let dest_dir = PathBuf::from(target_dir.trim());
     if !dest_dir.is_dir() {
-        return Err("Geçerli bir hedef klasör seçin.".into());
+        return Err(tx!("Choose a valid target folder.", "Geçerli bir hedef klasör seçin."));
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dest = dest_dir.join(format!("tkplay-yedek-{stamp}.db"));
@@ -651,14 +654,14 @@ async fn add_linked_folder(
     tokio::task::spawn_blocking(move || {
         let p = PathBuf::from(folder_path.trim());
         if !p.is_dir() {
-            return Err("Geçerli bir klasör seçin.".into());
+            return Err(tx!("Choose a valid folder.", "Geçerli bir klasör seçin."));
         }
         let name = custom_name
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| {
                 p.file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("Klasör")
+                    .unwrap_or(pick("Folder", "Klasör"))
                     .to_string()
             });
         let mut folder = db.add_linked_folder(&name, folder_path.trim())?;
@@ -849,7 +852,7 @@ fn create_playlist(
 ) -> Result<Playlist, String> {
     let clean = name.trim();
     if clean.is_empty() {
-        return Err("Çalma listesi adı boş olamaz.".into());
+        return Err(tx!("The playlist name can't be empty.", "Çalma listesi adı boş olamaz."));
     }
     state
         .db
@@ -887,8 +890,8 @@ fn get_playlist_items(
     state.db.get_playlist_items(&playlist_id)
 }
 
-/// Oynatma listesindeki parçalardan hangilerinin zaten indirilmiş olduğunu bulur;
-/// böylece liste yeniden indirilirken yalnızca eksikler kuyruğa alınır.
+/// Finds which tracks of a playlist are already downloaded, so that only the
+/// missing ones are queued when the playlist is downloaded again.
 #[tauri::command]
 async fn check_playlist_downloads(
     state: State<'_, AppState>,
@@ -931,7 +934,7 @@ async fn remote_get_status(
     Ok(remote.status().await)
 }
 
-/// Bağlantı şifresini belirler (şifre yalnızca Argon2id ile türetilip saklanır).
+/// Sets the connection password (only a value derived with Argon2id is stored).
 #[tauri::command]
 async fn remote_set_password(
     app: AppHandle,
@@ -939,7 +942,7 @@ async fn remote_set_password(
     password: String,
 ) -> Result<(), String> {
     remote.set_password(password).await?;
-    // Şifre ilk kez belirlendiyse ve kumanda açıksa sunucuyu şimdi başlat.
+    // If this is the first password and the remote control is on, start the server now.
     let settings = app.state::<AppState>().db.load_settings();
     remote.apply(settings.remote_enabled, settings.remote_port).await;
     Ok(())
@@ -965,6 +968,12 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
     state.db.load_settings()
 }
 
+/// "en" or "tr": what the interface should use right now.
+#[tauri::command]
+fn get_language() -> &'static str {
+    i18n::pick("en", "tr")
+}
+
 #[tauri::command]
 async fn save_settings(
     app: AppHandle,
@@ -972,6 +981,12 @@ async fn save_settings(
     settings: AppSettings,
 ) -> Result<(), String> {
     state.db.save_settings(&settings)?;
+    let was_turkish = i18n::is_turkish();
+    i18n::set_language(&settings.language);
+    if i18n::is_turkish() != was_turkish {
+        state.db.seed_builtin_extensions(&extensions::builtin_extensions())?;
+        let _ = tray::translate_menu(&app);
+    }
     if let Some(prefs) = app.try_state::<tray::TrayPrefs>() {
         prefs.update(settings.close_to_tray, settings.minimize_to_tray);
     }
@@ -1088,7 +1103,7 @@ fn open_windows_default_apps() -> Result<(), String> {
             .args(["/C", "start", "ms-settings:defaultapps"])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("Windows ayarları açılamadı: {e}"))?;
+            .map_err(|e| tx!("Couldn't open the Windows settings: {e}", "Windows ayarları açılamadı: {e}"))?;
     }
     Ok(())
 }
@@ -1096,8 +1111,8 @@ fn open_windows_default_apps() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // Tek kopya: TKPlay tepsideyken kısayola veya bir medya dosyasına tıklanırsa ikinci kopya açılmaz;
-        // tepsideki pencere geri getirilir ve yeni açılan medya dosyası oynatıcıya gönderilir.
+        // Single instance: clicking the shortcut or a media file while TKPlay is in the tray doesn't open a second copy;
+        // the window comes back from the tray and the newly opened media file goes to the player.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             tray::show_from_tray(app);
             let files = extract_media_file_args(&args, Some(&cwd));
@@ -1113,9 +1128,8 @@ pub fn run() {
                 .app_local_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
             let db_path = data_dir.join("tkplay.db");
-            let db = Arc::new(Database::new(&db_path).expect("TKPlay veritabanı başlatılamadı"));
+            let db = Arc::new(Database::new(&db_path).expect("could not open the TKPlay database"));
             db.record_version_and_backup(&db_path, app.package_info().version.to_string().as_str());
-            let _ = db.seed_builtin_extensions(&extensions::builtin_extensions());
             let adblock_on = db
                 .list_extensions()
                 .unwrap_or_default()
@@ -1123,11 +1137,13 @@ pub fn run() {
                 .any(|e| e.id == "ciel-adshield" && e.enabled);
             let _ = std::fs::remove_dir_all(studio::work_dir(app.handle()));
             let settings = db.load_settings();
+            i18n::set_language(&settings.language);
+            let _ = db.seed_builtin_extensions(&extensions::builtin_extensions());
             let _ = std::fs::create_dir_all(&settings.download_dir);
 
             let ffmpeg_path = engine::locate_ffmpeg(app.handle());
             let proxy = tauri::async_runtime::block_on(MediaProxy::start(ffmpeg_path))
-                .expect("TKPlay yerel akış sunucusu başlatılamadı");
+                .expect("could not start the TKPlay media server");
 
             let downloads = Arc::new(DownloadManager::new(
                 settings.max_concurrent_downloads as usize,
@@ -1162,7 +1178,7 @@ pub fn run() {
             });
 
             if let Err(e) = tray::setup(app.handle()) {
-                eprintln!("Sistem tepsisi simgesi oluşturulamadı: {e}");
+                eprintln!("could not create the tray icon: {e}");
             }
 
             #[cfg(windows)]
@@ -1196,7 +1212,7 @@ pub fn run() {
                 });
             }
 
-            // yt-dlp artık pakete gömülü değil: eksikse arka planda hemen indir.
+            // yt-dlp is no longer bundled: if it is missing, download it in the background right away.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let _ = engine::ensure_yt_dlp(&handle).await;
@@ -1308,6 +1324,7 @@ pub fn run() {
             check_playlist_downloads,
             remote_update_state,
             remote_get_status,
+            get_language,
             remote_set_password,
             remote_revoke_device,
             remote_revoke_all,
@@ -1323,7 +1340,7 @@ pub fn run() {
             reveal_in_folder,
         ])
         .run(tauri::generate_context!())
-        .expect("TKPlay çalıştırılırken beklenmeyen bir hata oluştu");
+        .expect("error while running TKPlay");
 }
 
 #[cfg(test)]

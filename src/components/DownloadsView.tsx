@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import type { DownloadTask } from "../types";
+import { tx } from "../i18n";
 
 interface DownloadsViewProps {
   tasks: DownloadTask[];
@@ -31,13 +32,13 @@ interface DownloadsViewProps {
 }
 
 const STATUS_BADGE: Record<DownloadTask["status"], { label: string; className: string }> = {
-  queued: { label: "Sırada", className: "bg-white/5 text-slate-300 border-white/10" },
-  downloading: { label: "İndiriliyor", className: "bg-sky-500/15 text-sky-200 border-sky-400/30" },
-  merging: { label: "İşleniyor", className: "bg-amber-500/15 text-amber-200 border-amber-400/30" },
-  paused: { label: "Duraklatıldı", className: "bg-violet-500/15 text-violet-200 border-violet-400/30" },
-  completed: { label: "Tamamlandı", className: "bg-emerald-500/15 text-emerald-200 border-emerald-400/30" },
-  failed: { label: "Hata", className: "bg-rose-500/15 text-rose-200 border-rose-400/30" },
-  cancelled: { label: "İptal", className: "bg-white/5 text-slate-400 border-white/10" },
+  queued: { label: tx("Queued", "Sırada"), className: "bg-white/5 text-slate-300 border-white/10" },
+  downloading: { label: tx("Downloading", "İndiriliyor"), className: "bg-sky-500/15 text-sky-200 border-sky-400/30" },
+  merging: { label: tx("Processing", "İşleniyor"), className: "bg-amber-500/15 text-amber-200 border-amber-400/30" },
+  paused: { label: tx("Paused", "Duraklatıldı"), className: "bg-violet-500/15 text-violet-200 border-violet-400/30" },
+  completed: { label: tx("Completed", "Tamamlandı"), className: "bg-emerald-500/15 text-emerald-200 border-emerald-400/30" },
+  failed: { label: tx("Error", "Hata"), className: "bg-rose-500/15 text-rose-200 border-rose-400/30" },
+  cancelled: { label: tx("Canceled", "İptal"), className: "bg-white/5 text-slate-400 border-white/10" },
 };
 
 export const DownloadsView: React.FC<DownloadsViewProps> = ({
@@ -101,7 +102,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               ) : (
                 <Square className="w-3.5 h-3.5 text-slate-400" />
               )}
-              <span>{allSelected ? "Seçimi Kaldır" : "Tümünü Seç"}</span>
+              <span>{allSelected ? tx("Clear Selection", "Seçimi Kaldır") : tx("Select All", "Tümünü Seç")}</span>
             </button>
           )}
 
@@ -112,7 +113,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               className="h-8 px-3 rounded-lg text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Seçilenleri İptal Et & Kaldır ({selectedList.length})</span>
+              <span>{tx("Cancel & Remove Selected (", "Seçilenleri İptal Et & Kaldır (")}{selectedList.length})</span>
             </button>
           )}
 
@@ -124,7 +125,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 className="tk-btn-primary h-8 px-3.5 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Tümünü Devam Et ({maxConcurrent}x)</span>
+                <span>{tx("Resume All (", "Tümünü Devam Et (")}{maxConcurrent}x)</span>
               </button>
             ) : (
               <button
@@ -133,7 +134,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 className="tk-btn-accent h-8 px-3.5 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Pause className="w-3.5 h-3.5" />
-                <span>Tüm İndirmeleri Durdur</span>
+                <span>{tx("Pause All Downloads", "Tüm İndirmeleri Durdur")}</span>
               </button>
             )
           )}
@@ -142,7 +143,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {/* Live Concurrency Switcher (works seamlessly with Pause All -> switch -> Resume All!) */}
           <div className="flex items-center gap-1.5 text-xs bg-black/30 border border-white/10 rounded-lg px-2.5 h-8">
-            <span className="text-slate-400">Eşzamanlı:</span>
+            <span className="text-slate-400">{tx("At the same time:", "Eşzamanlı:")}</span>
             {[1, 2, 3, 4].map((n) => (
               <button
                 key={n}
@@ -152,7 +153,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   maxConcurrent === n ? "tk-chip-active" : "text-slate-400 hover:text-white"
                 }`}
               >
-                {n === 1 ? "1 (Sıralı)" : `${n}x`}
+                {n === 1 ? tx("1 (One by One)", "1 (Sıralı)") : `${n}x`}
               </button>
             ))}
           </div>
@@ -164,7 +165,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               className="tk-btn-ghost h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Bitenleri Temizle</span>
+              <span>{tx("Clear Finished", "Bitenleri Temizle")}</span>
             </button>
           )}
         </div>
@@ -173,8 +174,8 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
       {globalPaused && activeOrPausedCount > 0 && (
         <div className="px-4 py-2.5 rounded-xl bg-violet-500/15 border border-violet-400/30 text-xs text-violet-200 flex items-center justify-between gap-2">
           <span>
-            Tüm indirmeler duraklatıldı. Yukarıdan eşzamanlı indirme sayısını (1x / 2x / 3x / 4x) değiştirip{" "}
-            <strong>Tümünü Devam Et</strong> diyerek yeni ayarla devam edebilirsin.
+            {tx("All downloads are paused. Change how many run at the same time above (1x / 2x / 3x / 4x), then press", "Tüm indirmeler duraklatıldı. Yukarıdan eşzamanlı indirme sayısını (1x / 2x / 3x / 4x) değiştirip")}{" "}
+            <strong>{tx("Resume All", "Tümünü Devam Et")}</strong>{tx(" to continue with the new setting.", " diyerek yeni ayarla devam edebilirsin.")}
           </span>
         </div>
       )}
@@ -182,9 +183,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
       {tasks.length === 0 ? (
         <div className="tk-panel rounded-2xl p-12 text-center space-y-2.5">
           <Download className="w-8 h-8 text-slate-500 mx-auto" />
-          <h3 className="text-sm font-semibold text-white">Kuyruk Boş</h3>
+          <h3 className="text-sm font-semibold text-white">{tx("The Queue Is Empty", "Kuyruk Boş")}</h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            İndirici veya Siteler sekmesinden eklediğin içerikler burada görünür.
+            {tx("What you add from the Downloader or the Browser shows up here.", "İndirici veya Siteler sekmesinden eklediğin içerikler burada görünür.")}
           </p>
         </div>
       ) : (
@@ -305,12 +306,12 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Oynat</span>
+                        <span>{tx("Play", "Oynat")}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => api.revealInFolder(task.filePath!)}
-                        title="Klasörde Göster"
+                        title={tx("Show in Folder", "Klasörde Göster")}
                         className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs cursor-pointer"
                       >
                         <FolderOpen className="w-3.5 h-3.5" />
@@ -325,18 +326,18 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       className="tk-btn-accent h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Tekrar</span>
+                      <span>{tx("Retry", "Tekrar")}</span>
                     </button>
                   )}
 
                   <button
                     type="button"
                     onClick={() => onRemoveTasks([task.id])}
-                    title={isRunning ? "İptal Et ve Kaldır" : "Listeden Kaldır"}
+                    title={isRunning ? tx("Cancel and Remove", "İptal Et ve Kaldır") : tx("Remove from List", "Listeden Kaldır")}
                     className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs hover:text-rose-300 flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{isRunning ? "İptal & Kaldır" : "Kaldır"}</span>
+                    <span className="hidden sm:inline">{isRunning ? tx("Cancel & Remove", "İptal & Kaldır") : tx("Remove", "Kaldır")}</span>
                   </button>
                 </div>
               </div>

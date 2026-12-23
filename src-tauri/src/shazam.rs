@@ -1,3 +1,4 @@
+use crate::i18n::pick;
 use crate::engine::{configure_command, locate_ffmpeg};
 use base64::{engine::general_purpose, Engine};
 use chrono::Utc;
@@ -402,7 +403,7 @@ impl BiquadLowPass {
 /// anti-aliased, RMS-normalized 16 kHz mono `i16` samples for Shazam v5.
 pub fn preprocess_pcm_to_16k(raw_samples: &[i16], input_rate: u32) -> Result<Vec<i16>, String> {
     if raw_samples.is_empty() {
-        return Err("Ses kaydı boş.".into());
+        return Err(tx!("The recording is empty.", "Ses kaydı boş."));
     }
 
     let n = raw_samples.len();
@@ -425,8 +426,7 @@ pub fn preprocess_pcm_to_16k(raw_samples: &[i16], input_rate: u32) -> Result<Vec
 
     if peak < 0.0008 {
         return Err(
-            "Mikrofondan yeterli ses gelmiyor. Ayarlar > Mikrofon & Ses'ten doğru mikrofonu seçip ses seviyesini test edin."
-                .into(),
+            tx!("The microphone is too quiet. Choose the right microphone in Settings > Microphone & Sound and test its level.", "Mikrofondan yeterli ses gelmiyor. Ayarlar > Mikrofon & Ses'ten doğru mikrofonu seçip ses seviyesini test edin."),
         );
     }
 
@@ -532,7 +532,7 @@ async fn query_shazam(
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(12))
         .build()
-        .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create the HTTP client: {e}", "HTTP istemcisi oluşturulamadı: {e}"))?;
 
     let resp = client
         .post(&url)
@@ -544,23 +544,22 @@ async fn query_shazam(
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("Shazam sunucusuna bağlanılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't connect to Shazam: {e}", "Shazam sunucusuna bağlanılamadı: {e}"))?;
 
     if resp.status().as_u16() == 429 {
         return Err(
-            "Shazam kısa süreli istek sınırına ulaştı. 10-15 saniye bekleyip tekrar deneyin."
-                .into(),
+            tx!("Shazam's short-term limit was reached. Wait 10-15 seconds and try again.", "Shazam kısa süreli istek sınırına ulaştı. 10-15 saniye bekleyip tekrar deneyin."),
         );
     }
 
     if !resp.status().is_success() {
-        return Err(format!("Shazam API hatası (HTTP {}).", resp.status()));
+        return Err(tx!("Shazam API error (HTTP {}).", "Shazam API hatası (HTTP {}).", resp.status()));
     }
 
     let json: Value = resp
         .json()
         .await
-        .map_err(|e| format!("Shazam yanıtı okunamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't read Shazam's answer: {e}", "Shazam yanıtı okunamadı: {e}"))?;
 
     let retry_ms = json.get("retryms").and_then(|v| v.as_u64());
     let now_str = Utc::now().to_rfc3339();
@@ -586,12 +585,12 @@ async fn query_shazam(
     let title = track
         .get("title")
         .and_then(|v| v.as_str())
-        .unwrap_or("Bilinmeyen Parça")
+        .unwrap_or(pick("Unknown Track", "Bilinmeyen Parça"))
         .to_string();
     let artist = track
         .get("subtitle")
         .and_then(|v| v.as_str())
-        .unwrap_or("Bilinmeyen Sanatçı")
+        .unwrap_or(pick("Unknown Artist", "Bilinmeyen Sanatçı"))
         .to_string();
     let genre = track
         .pointer("/genres/primary")
@@ -671,12 +670,12 @@ pub async fn recognize_pcm_base64(
 ) -> Result<RecognizedTrack, String> {
     let bytes = general_purpose::STANDARD
         .decode(pcm_base64.trim())
-        .map_err(|e| format!("Ses verisi çözümlenemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't read the audio data: {e}", "Ses verisi çözümlenemedi: {e}"))?;
 
     let input_rate = sample_rate.unwrap_or(SAMPLE_RATE_HZ).clamp(8000, 192_000);
     let sample_count = bytes.len() / 2;
     if sample_count < (input_rate as usize * 2) {
-        return Err("En az 2 saniyelik ses kaydı gerekli.".into());
+        return Err(tx!("At least 2 seconds of sound are needed.", "En az 2 saniyelik ses kaydı gerekli."));
     }
 
     let raw_samples = bytes
@@ -686,7 +685,7 @@ pub async fn recognize_pcm_base64(
     recognize_samples(raw_samples, input_rate, session_id).await
 }
 
-/// Kaydın son 12 saniyesini Shazam'a sorar.
+/// Asks Shazam about the last 12 seconds of the recording.
 async fn recognize_samples(
     mut samples: Vec<i16>,
     input_rate: u32,
@@ -700,7 +699,7 @@ async fn recognize_samples(
         Ok(fingerprint_samples(&pcm_16k))
     })
     .await
-    .map_err(|e| format!("Parmak izi hesaplanamadı: {e}"))??;
+    .map_err(|e| tx!("Couldn't make the sound fingerprint: {e}", "Parmak izi hesaplanamadı: {e}"))??;
 
     query_shazam(&fp, session_id).await
 }
@@ -709,15 +708,15 @@ fn is_silent(samples: &[i16]) -> bool {
     samples.iter().all(|s| s.unsigned_abs() < 30)
 }
 
-/// Varsayılan hoparlöre giden sesi mono olarak `sink`e yazar (WASAPI loopback).
+/// Writes the sound going to the default speaker into `sink` as mono (WASAPI loopback).
 fn open_loopback(sink: Arc<Mutex<Vec<i16>>>) -> Result<(cpal::Stream, u32), String> {
-    let fail = |e: cpal::Error| format!("Bilgisayar sesi dinlenemedi: {e}");
+    let fail = |e: cpal::Error| tx!("Couldn't listen to the PC's sound: {e}", "Bilgisayar sesi dinlenemedi: {e}");
     let device = cpal::default_host()
         .default_output_device()
-        .ok_or_else(|| "Ses çıkış aygıtı bulunamadı.".to_string())?;
+        .ok_or_else(|| tx!("No audio output device was found.", "Ses çıkış aygıtı bulunamadı."))?;
     let config = device.default_output_config().map_err(fail)?.config();
     let (channels, rate) = (config.channels as usize, config.sample_rate);
-    // Çıkış aygıtını giriş olarak açmak cpal'de loopback kaydını etkinleştirir.
+    // Opening the output device as an input turns on loopback recording in cpal.
     let stream = device
         .build_input_stream(
             config,
@@ -738,12 +737,12 @@ fn open_loopback(sink: Arc<Mutex<Vec<i16>>>) -> Result<(cpal::Stream, u32), Stri
     Ok((stream, rate))
 }
 
-/// Bilgisayarda o an çalan parçayı bulur: 6. saniyede, olmazsa 12. saniyede sorar.
+/// Finds the track playing on the computer: asks at second 6, and if that fails, at second 12.
 pub async fn recognize_system_audio() -> Result<RecognizedTrack, String> {
     let captured = Arc::new(Mutex::new(Vec::new()));
     let sink = captured.clone();
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    // `_stop_tx` düşünce kayıt iş parçacığı uyanır ve akışı kapatır.
+    // When `_stop_tx` is dropped, the recording thread wakes up and closes the stream.
     let (_stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || match open_loopback(sink) {
         Ok((stream, rate)) => {
@@ -759,12 +758,12 @@ pub async fn recognize_system_audio() -> Result<RecognizedTrack, String> {
     let session = Uuid::new_v4().to_string();
 
     let mut result = Err(
-        "Varsayılan ses çıkışında ses algılanmadı. Müziği başlat; başka bir çıkış aygıtında çalıyorsa onu Windows'ta varsayılan yap.".to_string(),
+        tx!("No sound was heard on the default output. Start the music; if it plays on another output device, make that one the default in Windows.", "Varsayılan ses çıkışında ses algılanmadı. Müziği başlat; başka bir çıkış aygıtında çalıyorsa onu Windows'ta varsayılan yap."),
     );
     for _ in 0..2 {
         tokio::time::sleep(Duration::from_secs(6)).await;
         let samples = captured.lock().map_err(|e| e.to_string())?.clone();
-        // Hiçbir şey çalmıyorken Windows loopback'e veri göndermez.
+        // Windows sends no data to loopback while nothing is playing.
         if samples.len() < rate as usize * 2 || is_silent(&samples) {
             continue;
         }
@@ -778,11 +777,11 @@ pub async fn recognize_system_audio() -> Result<RecognizedTrack, String> {
 
 pub async fn recognize_file(app: &AppHandle, file_path: &str) -> Result<RecognizedTrack, String> {
     let ffmpeg = locate_ffmpeg(app)
-        .ok_or_else(|| "Dosyadan şarkı tanımak için FFmpeg gerekli (Ayarlar > Motor).".to_string())?;
+        .ok_or_else(|| tx!("FFmpeg is needed to recognize a song from a file. To install it, run this in a terminal: winget install Gyan.FFmpeg", "Dosyadan şarkı tanımak için FFmpeg gerekli (Ayarlar > Motor)."))?;
     recognize_file_with(&ffmpeg, file_path).await
 }
 
-/// `input` yerel dosya ya da ffmpeg'in açabildiği bir adres olabilir.
+/// `input` can be a local file or an address ffmpeg can open.
 async fn decode_segment(
     ffmpeg: &std::path::Path,
     input: &str,
@@ -803,13 +802,13 @@ async fn decode_segment(
     let out = cmd
         .output()
         .await
-        .map_err(|e| format!("FFmpeg çalıştırılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't run FFmpeg: {e}", "FFmpeg çalıştırılamadı: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if err.is_empty() {
-            "Medya dosyası ses akışına dönüştürülemedi.".into()
+            tx!("The media file couldn't be turned into audio.", "Medya dosyası ses akışına dönüştürülemedi.")
         } else {
-            format!("FFmpeg hatası: {err}")
+            tx!("FFmpeg error: {err}", "FFmpeg hatası: {err}")
         });
     }
     Ok(out
@@ -824,8 +823,8 @@ pub async fn recognize_file_with(
     input: &str,
 ) -> Result<RecognizedTrack, String> {
     let seg_len = SAMPLE_RATE_HZ as usize * SEGMENT_SECONDS;
-    let mut result = Err("Dosyada duyulabilir ses bulunamadı.".to_string());
-    // Videolarda müzik konuşmadan sonra başlayabilir; baştan bulunamazsa ileriye de bakılır.
+    let mut result = Err(tx!("No audible sound was found in the file.", "Dosyada duyulabilir ses bulunamadı."));
+    // In videos the music may start after some talking; if the start doesn't match, later parts are checked too.
     for (start, duration) in [(0, 45), (90, 12), (180, 12)] {
         let samples = match decode_segment(ffmpeg, input, start, duration).await {
             Ok(s) => s,
@@ -834,11 +833,11 @@ pub async fn recognize_file_with(
         };
         if samples.len() < SAMPLE_RATE_HZ as usize * 2 {
             if start == 0 {
-                return Err("Dosyada tanınabilecek kadar uzun ses bulunamadı.".into());
+                return Err(tx!("The file has no sound long enough to recognize.", "Dosyada tanınabilecek kadar uzun ses bulunamadı."));
             }
             break;
         }
-        // Önce bölümün ortası, sonra başı.
+        // First the middle of the part, then its start.
         let mid = samples.len().saturating_sub(seg_len) / 2;
         let mut offsets = vec![mid, 0];
         offsets.dedup();
@@ -881,7 +880,7 @@ mod tests {
         assert!(fp.to_data_uri().starts_with(DATA_URI_PREFIX));
     }
 
-    /// Bilgisayarda müzik çalarken: cargo test live_system_audio -- --ignored --nocapture
+    /// While music plays on the computer: cargo test live_system_audio -- --ignored --nocapture
     #[tokio::test]
     #[ignore]
     async fn live_system_audio() {

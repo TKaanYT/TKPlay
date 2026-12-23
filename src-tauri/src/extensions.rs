@@ -1,3 +1,4 @@
+use crate::i18n::pick;
 use crate::models::BrowserExtension;
 use chrono::Utc;
 use std::path::Path;
@@ -80,6 +81,8 @@ const CIEL_DOWNLOADER_JS: &str = r#"
   // Never mount or sniff on extension stores, search engines, or normal file-host/doc portals
   const NON_MEDIA_HOST_RE = /(^|\.)(chromewebstore\.google\.com|chrome\.google\.com|addons\.mozilla\.org|microsoftedge\.microsoft\.com|greasyfork\.org|openuserjs\.org|github\.com|google\.com|duckduckgo\.com|bing\.com|mail\.google\.com|drive\.google\.com|docs\.google\.com)$/i;
   if (NON_MEDIA_HOST_RE.test(location.hostname || '')) return;
+
+  function tx(en, tr) { return __TK_TURKISH__ ? tr : en; }
 
   // Universal Media Sniffer (runs in top frame AND nested video player iframes!)
   const MEDIA_URL_RE = /\.(m3u8|mpd|mp4|webm|mkv|mov|mp3|m4a|opus|ogg|flac)(\?|#|$)/i;
@@ -192,30 +195,30 @@ const CIEL_DOWNLOADER_JS: &str = r#"
   function detectKind(href) {
     const u = (href || '').toLowerCase();
     if ((u.includes('/playlist') && u.includes('list=')) || u.includes('/sets/') || u.includes('/album/')) {
-      return { kind: 'playlist', label: 'Oynatma Listesi' };
+      return { kind: 'playlist', label: tx('Playlist', 'Oynatma Listesi') };
     }
     if (u.includes('youtube.com/watch') && u.includes('list=')) {
-      return { kind: 'video_in_list', label: 'Video + Liste' };
+      return { kind: 'video_in_list', label: tx('Video + Playlist', 'Video + Liste') };
     }
     if (u.includes('youtube.com/watch') || u.includes('youtube.com/shorts/') || u.includes('youtu.be/') || u.includes('music.youtube.com/watch')) {
-      return { kind: 'video', label: 'Video / Müzik' };
+      return { kind: 'video', label: tx('Video / Music', 'Video / Müzik') };
     }
     if (u.includes('tiktok.com/') && (u.includes('/video/') || u.includes('/photo/'))) {
-      return { kind: 'video', label: 'TikTok Medya' };
+      return { kind: 'video', label: tx('TikTok Media', 'TikTok Medya') };
     }
     if (u.includes('instagram.com/') && (u.includes('/reel/') || u.includes('/p/') || u.includes('/tv/'))) {
       return { kind: 'video', label: 'Instagram Reel' };
     }
     if (u.includes('soundcloud.com/') && u.split('/').filter(Boolean).length >= 4) {
-      return { kind: 'video', label: 'SoundCloud Parça' };
+      return { kind: 'video', label: tx('SoundCloud Track', 'SoundCloud Parça') };
     }
     if (u.includes('facebook.com/') || u.includes('fb.watch/') || u.includes('x.com/') || u.includes('twitter.com/') || u.includes('vimeo.com/') || u.includes('dailymotion.com/') || u.includes('twitch.tv/') || u.includes('reddit.com/')) {
-      return { kind: 'video', label: 'Medya Sayfası' };
+      return { kind: 'video', label: tx('Media Page', 'Medya Sayfası') };
     }
     if (sniffedMap.size > 0) {
-      return { kind: 'sniffed', label: sniffedMap.size + ' Akış Yakalandı' };
+      return { kind: 'sniffed', label: sniffedMap.size + tx(' Streams Found', ' Akış Yakalandı') };
     }
-    return { kind: 'page', label: 'Bu Sayfa' };
+    return { kind: 'page', label: tx('This Page', 'Bu Sayfa') };
   }
 
   function getBestMediaUrl() {
@@ -253,8 +256,8 @@ const CIEL_DOWNLOADER_JS: &str = r#"
     const btn = document.createElement('button');
     btn.id = 'tkplay-yt-inline-btn';
     btn.type = 'button';
-    btn.textContent = '⬇ Ciel İndir';
-    btn.title = 'TKPlay Ciel ile indir (Kalite / Oran / Altyazı)';
+    btn.textContent = tx('⬇ Ciel Download', '⬇ Ciel İndir');
+    btn.title = tx('Download with TKPlay Ciel (Quality / Ratio / Subtitles)', 'TKPlay Ciel ile indir (Kalite / Oran / Altyazı)');
     btn.style.cssText = [
       'display:inline-flex',
       'align-items:center',
@@ -315,12 +318,12 @@ const CIEL_DOWNLOADER_JS: &str = r#"
 
     const header = document.createElement('div');
     header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:2px 4px 6px;border-bottom:1px solid rgba(56,189,248,0.2);font-size:11px;font-weight:700;color:#fde68a;letter-spacing:0.04em;';
-    // innerHTML kullanma: YouTube gibi siteler (Trusted Types) bunu engeller ve düğme hiç görünmez.
+    // Don't use innerHTML: sites like YouTube (Trusted Types) block it and the button never shows up.
     const headTitle = document.createElement('span');
-    headTitle.textContent = '« CIEL EKLENTİSİ »';
+    headTitle.textContent = tx('« CIEL EXTENSION »', '« CIEL EKLENTİSİ »');
     const headKind = document.createElement('span');
     headKind.id = 'tkplay-ciel-kind';
-    headKind.textContent = 'Hazır';
+    headKind.textContent = tx('Ready', 'Hazır');
     headKind.style.cssText = 'color:#67e8f9;font-weight:600;';
     header.append(headTitle, headKind);
     panel.appendChild(header);
@@ -353,24 +356,24 @@ const CIEL_DOWNLOADER_JS: &str = r#"
       return b;
     }
 
-    const btnInspect = makeBtn('⬇ Sayfayı İndiriciye Gönder (Kalite/Altyazı)', 'linear-gradient(135deg,#06b6d4,#0284c7)', 'rgba(103,232,249,0.55)', '#ffffff', function() {
+    const btnInspect = makeBtn(tx('⬇ Send Page to Downloader (Quality/Subtitles)', '⬇ Sayfayı İndiriciye Gönder (Kalite/Altyazı)'), 'linear-gradient(135deg,#06b6d4,#0284c7)', 'rgba(103,232,249,0.55)', '#ffffff', function() {
       triggerAction('inspect');
     });
-    const btnSniffed = makeBtn('🎯 Yakalanan Videoyu İndir (Doğrudan Akış)', 'linear-gradient(135deg,#10b981,#059669)', 'rgba(110,231,183,0.55)', '#ffffff', function() {
+    const btnSniffed = makeBtn(tx('🎯 Download the Found Video (Direct Stream)', '🎯 Yakalanan Videoyu İndir (Doğrudan Akış)'), 'linear-gradient(135deg,#10b981,#059669)', 'rgba(110,231,183,0.55)', '#ffffff', function() {
       const best = getBestSniffed();
       if (best) triggerAction('inspect', best.url, best.referer);
       else triggerAction('inspect');
     });
-    const btnQuickMp3 = makeBtn('🎵 Hızlı MP3 (320 kbps) İndir', 'rgba(34,211,238,0.16)', 'rgba(34,211,238,0.38)', '#cffafe', function() {
+    const btnQuickMp3 = makeBtn(tx('🎵 Quick MP3 (320 kbps)', '🎵 Hızlı MP3 (320 kbps) İndir'), 'rgba(34,211,238,0.16)', 'rgba(34,211,238,0.38)', '#cffafe', function() {
       triggerAction('quick_audio');
     });
-    const btnPlaylist = makeBtn('📑 Oynatma Listesini İndiriciye Gönder', 'rgba(251,191,36,0.18)', 'rgba(251,191,36,0.5)', '#fef3c7', function() {
+    const btnPlaylist = makeBtn(tx('📑 Send Playlist to Downloader', '📑 Oynatma Listesini İndiriciye Gönder'), 'rgba(251,191,36,0.18)', 'rgba(251,191,36,0.5)', '#fef3c7', function() {
       triggerAction('playlist');
     });
-    const btnSavePlaylist = makeBtn('⭐ Oynatma Listesini Kaydet (İndirmeden Dinle)', 'rgba(16,185,129,0.2)', 'rgba(52,211,153,0.48)', '#d1fae5', function() {
+    const btnSavePlaylist = makeBtn(tx('⭐ Save Playlist (Listen Without Downloading)', '⭐ Oynatma Listesini Kaydet (İndirmeden Dinle)'), 'rgba(16,185,129,0.2)', 'rgba(52,211,153,0.48)', '#d1fae5', function() {
       triggerAction('save_playlist');
     });
-    const btnStream = makeBtn('▶ TKPlay Oynatıcıda Aç', 'rgba(139,92,246,0.2)', 'rgba(167,139,250,0.45)', '#ede9fe', function() {
+    const btnStream = makeBtn(tx('▶ Open in TKPlay Player', '▶ TKPlay Oynatıcıda Aç'), 'rgba(139,92,246,0.2)', 'rgba(167,139,250,0.45)', '#ede9fe', function() {
       triggerAction('stream');
     });
 
@@ -406,7 +409,7 @@ const CIEL_DOWNLOADER_JS: &str = r#"
     fabIcon.style.cssText = 'font-size:14px;';
     const fabLabel = document.createElement('span');
     fabLabel.id = 'tkplay-fab-text';
-    fabLabel.textContent = 'Ciel · İndir';
+    fabLabel.textContent = tx('Ciel · Download', 'Ciel · İndir');
     mainFab.append(fabIcon, fabLabel);
     mainFab.onmouseenter = function() { mainFab.style.transform = 'scale(1.04)'; };
     mainFab.onmouseleave = function() { mainFab.style.transform = 'scale(1)'; };
@@ -418,7 +421,7 @@ const CIEL_DOWNLOADER_JS: &str = r#"
 
     const quickTrigger = document.createElement('button');
     quickTrigger.type = 'button';
-    quickTrigger.title = 'Doğrudan İndiriciye Gönder';
+    quickTrigger.title = tx('Send Straight to Downloader', 'Doğrudan İndiriciye Gönder');
     quickTrigger.textContent = '⚡';
     quickTrigger.style.cssText = [
       'width:38px',
@@ -457,12 +460,12 @@ const CIEL_DOWNLOADER_JS: &str = r#"
       const fabText = document.getElementById('tkplay-fab-text');
       if (kindEl) kindEl.textContent = info.label;
       if (fabText) {
-        if (info.kind === 'playlist') fabText.textContent = 'Ciel · Listeyi İndir';
-        else if (info.kind === 'video_in_list') fabText.textContent = 'Ciel · Video / Liste';
+        if (info.kind === 'playlist') fabText.textContent = tx('Ciel · Download Playlist', 'Ciel · Listeyi İndir');
+        else if (info.kind === 'video_in_list') fabText.textContent = tx('Ciel · Video / Playlist', 'Ciel · Video / Liste');
         else if (sniffedMap.size > 0 && !location.hostname.includes('youtube.com')) {
-          fabText.textContent = 'Ciel · İndir (' + sniffedMap.size + ')';
+          fabText.textContent = tx('Ciel · Download (', 'Ciel · İndir (') + sniffedMap.size + ')';
         } else {
-          fabText.textContent = 'Ciel · İndir';
+          fabText.textContent = tx('Ciel · Download', 'Ciel · İndir');
         }
       }
       const isListCapable = info.kind === 'playlist' || info.kind === 'video_in_list' || window.location.href.includes('youtube.com/@') || window.location.href.includes('soundcloud.com');
@@ -474,7 +477,7 @@ const CIEL_DOWNLOADER_JS: &str = r#"
 
     window.__tkRefreshCielBadge = refreshBadge;
     refreshBadge();
-    if (window.__tkCielTimer) return; // Düğme yeniden eklendiğinde ikinci bir zamanlayıcı başlatma.
+    if (window.__tkCielTimer) return; // Don't start a second timer when the button is added again.
     let lastHref = window.location.href;
     window.__tkCielTimer = setInterval(function() {
       if (!document.getElementById('tkplay-ciel-dock')) {
@@ -655,12 +658,12 @@ pub fn builtin_extensions() -> Vec<BrowserExtension> {
     vec![
         BrowserExtension {
             id: "ciel-downloader".to_string(),
-            name: "Ciel Evrensel Video & Müzik Yakalayıcı".to_string(),
-            description: "YouTube, Facebook, Instagram, TikTok ve internetteki tüm video/müzik sitelerinden (iframe oynatıcılar ve .m3u8/.mp4 akışları dahil) tek tıkla indirme sağlar.".to_string(),
+            name: tx!("Ciel Universal Video & Music Catcher", "Ciel Evrensel Video & Müzik Yakalayıcı"),
+            description: tx!("One-click downloads from YouTube, Facebook, Instagram, TikTok and other video/music sites (including iframe players and .m3u8/.mp4 streams).", "YouTube, Facebook, Instagram, TikTok ve internetteki tüm video/müzik sitelerinden (iframe oynatıcılar ve .m3u8/.mp4 akışları dahil) tek tıkla indirme sağlar."),
             version: "1.7.0".to_string(),
             author: "TKPlay · Ciel".to_string(),
             match_pattern: "*".to_string(),
-            js_code: CIEL_DOWNLOADER_JS.to_string(),
+            js_code: CIEL_DOWNLOADER_JS.replace("__TK_TURKISH__", if crate::i18n::is_turkish() { "true" } else { "false" }),
             css_code: String::new(),
             enabled: true,
             is_builtin: true,
@@ -668,8 +671,8 @@ pub fn builtin_extensions() -> Vec<BrowserExtension> {
         },
         BrowserExtension {
             id: "ciel-adshield".to_string(),
-            name: "Ciel Shield — Reklam Engelleyici".to_string(),
-            description: "YouTube video reklamlarını anında atlar, reklam engelleyici uyarılarını kaldırır ve web genelinde reklam/izleyicileri engeller.".to_string(),
+            name: tx!("Ciel Shield — Ad Blocker", "Ciel Shield — Reklam Engelleyici"),
+            description: tx!("Skips YouTube video ads at once, removes ad blocker warnings, and blocks ads and trackers across the web.", "YouTube video reklamlarını anında atlar, reklam engelleyici uyarılarını kaldırır ve web genelinde reklam/izleyicileri engeller."),
             version: "1.4.0".to_string(),
             author: "TKPlay · Ciel".to_string(),
             match_pattern: "*".to_string(),
@@ -681,8 +684,8 @@ pub fn builtin_extensions() -> Vec<BrowserExtension> {
         },
         BrowserExtension {
             id: "ciel-cleanweb".to_string(),
-            name: "Ciel Çerez & Dikkat Dağıtıcı Temizleyici".to_string(),
-            description: "Sitelerdeki rahatsız edici çerez onay şeritlerini ve açılır kutuları gizler.".to_string(),
+            name: tx!("Ciel Cookie & Distraction Cleaner", "Ciel Çerez & Dikkat Dağıtıcı Temizleyici"),
+            description: tx!("Hides annoying cookie banners and pop-ups on websites.", "Sitelerdeki rahatsız edici çerez onay şeritlerini ve açılır kutuları gizler."),
             version: "1.4.0".to_string(),
             author: "TKPlay · Ciel".to_string(),
             match_pattern: "*".to_string(),
@@ -697,9 +700,9 @@ pub fn builtin_extensions() -> Vec<BrowserExtension> {
 
 fn parse_userscript_headers(code: &str, fallback_name: &str) -> (String, String, String, String, String) {
     let mut name = fallback_name.to_string();
-    let mut description = String::from("Özel kullanıcı eklentisi");
+    let mut description = String::from(pick("Custom user extension", "Özel kullanıcı eklentisi"));
     let mut version = String::from("1.0.0");
-    let mut author = String::from("Kullanıcı");
+    let mut author = String::from(pick("User", "Kullanıcı"));
     let mut matches: Vec<String> = Vec::new();
 
     for line in code.lines().take(80) {
@@ -746,10 +749,10 @@ fn parse_userscript_headers(code: &str, fallback_name: &str) -> (String, String,
 pub fn import_extension_file(file_path: &str) -> Result<BrowserExtension, String> {
     let path = Path::new(file_path);
     if !path.is_file() {
-        return Err("Seçilen eklenti dosyası bulunamadı.".into());
+        return Err(tx!("The chosen extension file wasn't found.", "Seçilen eklenti dosyası bulunamadı."));
     }
     let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Dosya okunamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't read the file: {e}", "Dosya okunamadı: {e}"))?;
     let ext_lower = path
         .extension()
         .and_then(|e| e.to_str())
@@ -758,7 +761,7 @@ pub fn import_extension_file(file_path: &str) -> Result<BrowserExtension, String
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("Özel Eklenti")
+        .unwrap_or(pick("Custom Extension", "Özel Eklenti"))
         .trim_end_matches(".user")
         .to_string();
 
@@ -766,9 +769,9 @@ pub fn import_extension_file(file_path: &str) -> Result<BrowserExtension, String
         return Ok(BrowserExtension {
             id: format!("user-{}", Uuid::new_v4()),
             name: stem,
-            description: "Özel CSS tema / görünüm eklentisi".to_string(),
+            description: tx!("Custom CSS theme / look extension", "Özel CSS tema / görünüm eklentisi"),
             version: "1.0.0".to_string(),
-            author: "Kullanıcı".to_string(),
+            author: tx!("User", "Kullanıcı"),
             match_pattern: "*".to_string(),
             js_code: String::new(),
             css_code: content,
@@ -799,26 +802,26 @@ pub fn import_extension_file(file_path: &str) -> Result<BrowserExtension, String
 pub fn import_extension_folder(folder_path: &str) -> Result<BrowserExtension, String> {
     let dir = Path::new(folder_path);
     if !dir.is_dir() {
-        return Err("Seçilen eklenti klasörü geçerli değil.".into());
+        return Err(tx!("The chosen extension folder isn't valid.", "Seçilen eklenti klasörü geçerli değil."));
     }
     let manifest_path = dir.join("manifest.json");
     if !manifest_path.is_file() {
-        return Err("Klasör içinde manifest.json bulunamadı.".into());
+        return Err(tx!("No manifest.json was found in the folder.", "Klasör içinde manifest.json bulunamadı."));
     }
     let raw = std::fs::read_to_string(&manifest_path)
-        .map_err(|e| format!("manifest.json okunamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't read manifest.json: {e}", "manifest.json okunamadı: {e}"))?;
     let manifest: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|e| format!("manifest.json geçersiz JSON: {e}"))?;
+        .map_err(|e| tx!("manifest.json is not valid JSON: {e}", "manifest.json geçersiz JSON: {e}"))?;
 
     let name = manifest
         .get("name")
         .and_then(|v| v.as_str())
-        .unwrap_or("Klasör Eklentisi")
+        .unwrap_or(pick("Folder Extension", "Klasör Eklentisi"))
         .to_string();
     let description = manifest
         .get("description")
         .and_then(|v| v.as_str())
-        .unwrap_or("Manifest v2/v3 paketinden içe aktarıldı")
+        .unwrap_or(pick("Imported from a Manifest v2/v3 package", "Manifest v2/v3 paketinden içe aktarıldı"))
         .to_string();
     let version = manifest
         .get("version")
@@ -828,7 +831,7 @@ pub fn import_extension_folder(folder_path: &str) -> Result<BrowserExtension, St
     let author = manifest
         .get("author")
         .and_then(|v| v.as_str())
-        .unwrap_or("Eklenti Paketi")
+        .unwrap_or(pick("Extension Package", "Eklenti Paketi"))
         .to_string();
 
     let mut js_parts: Vec<String> = Vec::new();
@@ -862,7 +865,7 @@ pub fn import_extension_folder(folder_path: &str) -> Result<BrowserExtension, St
     }
 
     if js_parts.is_empty() && css_parts.is_empty() {
-        return Err("manifest.json içinde desteklenen content_scripts (JS/CSS) bulunamadı.".into());
+        return Err(tx!("manifest.json has no supported content_scripts (JS/CSS).", "manifest.json içinde desteklenen content_scripts (JS/CSS) bulunamadı."));
     }
 
     let match_pattern = if match_parts.is_empty() {
@@ -889,7 +892,7 @@ pub fn import_extension_folder(folder_path: &str) -> Result<BrowserExtension, St
 pub async fn install_extension_from_url(url: &str) -> Result<BrowserExtension, String> {
     let trimmed = url.trim();
     if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
-        return Err("Lütfen geçerli bir http:// veya https:// eklenti adresi girin.".into());
+        return Err(tx!("Enter a valid http:// or https:// extension address.", "Lütfen geçerli bir http:// veya https:// eklenti adresi girin."));
     }
 
     let resp = reqwest::Client::builder()
@@ -899,22 +902,22 @@ pub async fn install_extension_from_url(url: &str) -> Result<BrowserExtension, S
         .get(trimmed)
         .send()
         .await
-        .map_err(|e| format!("Eklenti indirilemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't download the extension: {e}", "Eklenti indirilemedi: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("Sunucu hata döndürdü: HTTP {}", resp.status()));
+        return Err(tx!("The server returned an error: HTTP {}", "Sunucu hata döndürdü: HTTP {}", resp.status()));
     }
     let content = resp
         .text()
         .await
-        .map_err(|e| format!("Eklenti içeriği okunamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't read the extension: {e}", "Eklenti içeriği okunamadı: {e}"))?;
 
     let fallback_name = trimmed
         .rsplit('/')
         .next()
-        .unwrap_or("Web Eklentisi")
+        .unwrap_or(pick("Web Extension", "Web Eklentisi"))
         .split('?')
         .next()
-        .unwrap_or("Web Eklentisi")
+        .unwrap_or(pick("Web Extension", "Web Eklentisi"))
         .trim_end_matches(".user.js")
         .trim_end_matches(".js")
         .trim_end_matches(".css")
@@ -924,7 +927,7 @@ pub async fn install_extension_from_url(url: &str) -> Result<BrowserExtension, S
         return Ok(BrowserExtension {
             id: format!("url-{}", Uuid::new_v4()),
             name: fallback_name,
-            description: format!("URL'den yüklendi: {trimmed}"),
+            description: tx!("Installed from URL: {trimmed}", "URL'den yüklendi: {trimmed}"),
             version: "1.0.0".to_string(),
             author: "Web".to_string(),
             match_pattern: "*".to_string(),
@@ -954,7 +957,7 @@ pub async fn install_extension_from_url(url: &str) -> Result<BrowserExtension, S
     })
 }
 
-/// Her eklenti ayrı bir betiktir: birindeki yazım hatası reklam engelleyiciyi ve indirme düğmesini bozamaz.
+/// Each extension is its own script: a typo in one can't break the ad blocker or the download button.
 pub fn build_init_scripts(exts: &[BrowserExtension]) -> Vec<String> {
     exts.iter().filter(|e| e.enabled).map(build_init_script).collect()
 }
@@ -1022,6 +1025,7 @@ mod tests {
     #[test]
     fn each_extension_is_its_own_script_and_builtins_avoid_inner_html() {
         let mut exts = builtin_extensions();
+        assert!(CIEL_DOWNLOADER_JS.contains("__TK_TURKISH__") && !exts[0].js_code.contains("__TK_TURKISH__"));
         exts[2].js_code = "function (".into();
         let scripts = build_init_scripts(&exts);
         assert_eq!(scripts.len(), 3);

@@ -6,6 +6,7 @@ import { AudioLines, Loader2, RotateCcw, Save, Wand2 } from "lucide-react";
 import { api } from "../api";
 import type { StudioAnalysis, StudioParams } from "../types";
 import { MEDIA_EXTENSIONS } from "../utils";
+import { percent, tx } from "../i18n";
 
 interface StudioViewProps {
   active: boolean;
@@ -17,13 +18,13 @@ const BANDS = ["125", "250", "500", "1K", "2K", "4K", "8K"];
 const FLAT_EQ = BANDS.map(() => 0);
 const UNTOUCHED: StudioParams = { denoise: 0, pitch: 0, formant: 0, eq: FLAT_EQ, level: false };
 
-// Hedef ses tonları (Hz); ne kadar kaydırılacağı kayıttaki sesin tonundan hesaplanır.
+// Target pitches (Hz); how far to shift is worked out from the pitch of the recorded voice.
 const VOICES = [
-  { id: "own", label: "Kendi Sesim", hz: 0 },
-  { id: "female", label: "Kadın", hz: 210 },
-  { id: "male", label: "Erkek", hz: 115 },
-  { id: "child", label: "Çocuk", hz: 290 },
-  { id: "deep", label: "Kalın", hz: 80 },
+  { id: "own", label: tx("My Voice", "Kendi Sesim"), hz: 0 },
+  { id: "female", label: tx("Female", "Kadın"), hz: 210 },
+  { id: "male", label: tx("Male", "Erkek"), hz: 115 },
+  { id: "child", label: tx("Child", "Çocuk"), hz: 290 },
+  { id: "deep", label: tx("Deep", "Kalın"), hz: 80 },
 ];
 
 const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v));
@@ -33,7 +34,7 @@ const signed = (v: number, unit: string) => `${v > 0 ? "+" : ""}${v} ${unit}`;
 const voiceShift = (targetHz: number, pitchHz?: number | null) => {
   if (!targetHz) return { pitch: 0, formant: 0 };
   const pitch = half(clamp(12 * Math.log2(targetHz / (pitchHz || 150)), 12));
-  // Gırtlak yapısı tonun yaklaşık dörtte biri kadar değişir; yoksa ses çizgi film gibi çıkar.
+  // The throat shape changes by about a quarter of the pitch; otherwise the voice sounds like a cartoon.
   return { pitch, formant: half(pitch * 0.28) };
 };
 
@@ -46,7 +47,7 @@ const autoParams = (a: StudioAnalysis): StudioParams => ({
 });
 
 const noiseLabel = (snr: number) =>
-  snr > 30 ? "Çok az gürültü" : snr > 18 ? "Biraz gürültülü" : snr > 8 ? "Gürültülü" : "Çok gürültülü";
+  snr > 30 ? tx("Very little noise", "Çok az gürültü") : snr > 18 ? tx("A bit noisy", "Biraz gürültülü") : snr > 8 ? tx("Noisy", "Gürültülü") : tx("Very noisy", "Çok gürültülü");
 
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -183,18 +184,18 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
   const pickFile = async () => {
     const selected = await openDialog({
       multiple: false,
-      title: "Temizlemek istediğin ses kaydını seç",
-      filters: [{ name: "Ses & Video Dosyaları", extensions: MEDIA_EXTENSIONS }],
+      title: tx("Choose the recording to clean", "Temizlemek istediğin ses kaydını seç"),
+      filters: [{ name: tx("Audio & Video Files", "Ses & Video Dosyaları"), extensions: MEDIA_EXTENSIONS }],
     });
     if (typeof selected === "string") await openFile(selected);
   };
 
   const saveFile = async () => {
     const target = await saveDialog({
-      title: "Temiz sesi kaydet",
-      defaultPath: `${filePath.replace(/\.[^.\\/]+$/, "")} (stüdyo).wav`,
+      title: tx("Save the clean audio", "Temiz sesi kaydet"),
+      defaultPath: tx(`${filePath.replace(/\.[^.\\/]+$/, "")} (studio).wav`, `${filePath.replace(/\.[^.\\/]+$/, "")} (stüdyo).wav`),
       filters: [
-        { name: "WAV (en yüksek kalite)", extensions: ["wav"] },
+        { name: tx("WAV (best quality)", "WAV (en yüksek kalite)"), extensions: ["wav"] },
         { name: "MP3 320 kbps", extensions: ["mp3"] },
         { name: "FLAC", extensions: ["flac"] },
         { name: "M4A", extensions: ["m4a"] },
@@ -204,10 +205,10 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
     setSaving(true);
     try {
       await api.studioExport(params, target);
-      onNotify("success", "Kaydedildi", target);
+      onNotify("success", tx("Saved", "Kaydedildi"), target);
       api.revealInFolder(target).catch(() => {});
     } catch (err) {
-      onNotify("error", "Kaydedilemedi", String(err));
+      onNotify("error", tx("Couldn't Save", "Kaydedilemedi"), String(err));
     } finally {
       setSaving(false);
     }
@@ -236,12 +237,12 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
         )}
         <span className="text-sm font-semibold text-white">
           {opening
-            ? `Ses analiz ediliyor, gürültü temizleniyor... %${Math.round(progress)}`
-            : "Ses kaydını buraya bırak veya seç"}
+            ? tx(`Analyzing and removing noise... ${Math.round(progress)}%`, `Ses analiz ediliyor, gürültü temizleniyor... %${Math.round(progress)}`)
+            : tx("Drop a voice recording here or choose one", "Ses kaydını buraya bırak veya seç")}
         </span>
         <span className="text-xs text-slate-400 break-all">
           {filePath.split(/[/\\]/).pop() ||
-            "Gürültü temizlenir, ses analiz edilip ayarlar otomatik yapılır. Kaydın bilgisayarından çıkmaz."}
+            tx("Removes the noise, analyzes the voice and sets everything automatically. Your recording never leaves this PC.", "Gürültü temizlenir, ses analiz edilip ayarlar otomatik yapılır. Kaydın bilgisayarından çıkmaz.")}
         </span>
       </button>
 
@@ -258,13 +259,13 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
               <span className="tk-chip rounded-lg px-2.5 py-1">{noiseLabel(analysis.snrDb)}</span>
               {analysis.pitchHz && (
                 <span className="tk-chip rounded-lg px-2.5 py-1">
-                  {analysis.pitchHz < 165 ? "Kalın ses" : "İnce ses"} · {Math.round(analysis.pitchHz)} Hz
+                  {analysis.pitchHz < 165 ? tx("Low voice", "Kalın ses") : tx("High voice", "İnce ses")} · {Math.round(analysis.pitchHz)} Hz
                 </span>
               )}
               <span className="tk-chip rounded-lg px-2.5 py-1">{time(analysis.duration)}</span>
               <span className="flex-1" />
-              {rendering && <Loader2 className="w-4 h-4 text-cyan-300 animate-spin" aria-label="Önizleme hazırlanıyor" />}
-              <div className="flex gap-1.5" role="group" aria-label="Dinlenen ses">
+              {rendering && <Loader2 className="w-4 h-4 text-cyan-300 animate-spin" aria-label={tx("Preparing the preview", "Önizleme hazırlanıyor")} />}
+              <div className="flex gap-1.5" role="group" aria-label={tx("What you hear", "Dinlenen ses")}>
                 {[false, true].map((original) => (
                   <button
                     key={String(original)}
@@ -273,7 +274,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
                     onClick={() => setShowOriginal(original)}
                     className={`tk-chip rounded-lg px-3 h-8 cursor-pointer ${showOriginal === original ? "tk-chip-active" : ""}`}
                   >
-                    {original ? "Önceki Hâli" : "Yeni Hâli"}
+                    {original ? tx("Before", "Önceki Hâli") : tx("After", "Yeni Hâli")}
                   </button>
                 ))}
               </div>
@@ -288,7 +289,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
               }}
               onPlay={() => (resumeRef.current.playing = true)}
               onPause={(e) => {
-                // Kaynak değişirken gelen duraklama kullanıcının duraklatması sayılmaz.
+                // The pause that arrives while the source changes doesn't count as the user pausing.
                 if (e.currentTarget.readyState > 0) resumeRef.current.playing = false;
               }}
               onLoadedMetadata={(e) => {
@@ -301,8 +302,8 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
 
             {analysis.duration > PREVIEW_SECONDS && (
               <Slider
-                label="Önizlenen bölüm"
-                hint="Burada 30 saniyelik bölüm dinlenir. Kaydedince dosyanın tamamı işlenir."
+                label={tx("Part being previewed", "Önizlenen bölüm")}
+                hint={tx("You hear a 30-second part here. Saving processes the whole file.", "Burada 30 saniyelik bölüm dinlenir. Kaydedince dosyanın tamamı işlenir.")}
                 value={start}
                 text={`${time(start)} – ${time(Math.min(start + PREVIEW_SECONDS, analysis.duration))}`}
                 min={0}
@@ -319,7 +320,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
                 className="tk-btn-ghost h-10 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Wand2 className="w-4 h-4" />
-                <span>Otomatik Ayarla</span>
+                <span>{tx("Auto Adjust", "Otomatik Ayarla")}</span>
               </button>
               <button
                 type="button"
@@ -327,7 +328,7 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
                 className="tk-btn-ghost h-10 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Sıfırla</span>
+                <span>{tx("Reset", "Sıfırla")}</span>
               </button>
               <button
                 type="button"
@@ -336,19 +337,19 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
                 className="tk-btn-primary h-10 px-5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ml-auto"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                <span>{saving ? "Kaydediliyor..." : "Kaydet"}</span>
+                <span>{saving ? tx("Saving...", "Kaydediliyor...") : tx("Save", "Kaydet")}</span>
               </button>
             </div>
           </div>
 
           <div className="grid md:grid-cols-2 gap-6">
             <div className="tk-panel rounded-2xl p-5 space-y-5">
-              <h3 className="text-sm font-bold text-white">Temizlik</h3>
+              <h3 className="text-sm font-bold text-white">{tx("Cleaning", "Temizlik")}</h3>
               <Slider
-                label="Gürültü temizleme"
-                hint="Fan, uğultu, sokak ve dip gürültüsünü kaldırır. Ses yapay gelirse biraz düşür."
+                label={tx("Noise removal", "Gürültü temizleme")}
+                hint={tx("Removes fan, hum, street and background noise. Lower it a little if the voice sounds artificial.", "Fan, uğultu, sokak ve dip gürültüsünü kaldırır. Ses yapay gelirse biraz düşür.")}
                 value={params.denoise}
-                text={`%${params.denoise}`}
+                text={percent(params.denoise)}
                 min={0}
                 max={100}
                 step={5}
@@ -362,16 +363,16 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
                   className="mt-0.5 accent-cyan-400"
                 />
                 <span>
-                  <span className="font-semibold text-white">Ses seviyesini dengele</span>
+                  <span className="font-semibold text-white">{tx("Even out the volume", "Ses seviyesini dengele")}</span>
                   <span className="block text-[11px] text-slate-400 mt-0.5">
-                    Kısık yerleri açar, bağırışları yumuşatır, yayın seviyesine getirir.
+                    {tx("Raises quiet parts, softens shouting and brings it to broadcast level.", "Kısık yerleri açar, bağırışları yumuşatır, yayın seviyesine getirir.")}
                   </span>
                 </span>
               </label>
             </div>
 
             <div className="tk-panel rounded-2xl p-5 space-y-5">
-              <h3 className="text-sm font-bold text-white">Ses Değiştirici</h3>
+              <h3 className="text-sm font-bold text-white">{tx("Voice Changer", "Ses Değiştirici")}</h3>
               <div className="flex flex-wrap gap-1.5">
                 {VOICES.map((voice) => (
                   <button
@@ -386,20 +387,20 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
                 ))}
               </div>
               <Slider
-                label="Ton"
-                hint="Sola kalın, sağa ince."
+                label={tx("Pitch", "Ton")}
+                hint={tx("Left is lower, right is higher.", "Sola kalın, sağa ince.")}
                 value={params.pitch}
-                text={signed(params.pitch, "yarım ton")}
+                text={signed(params.pitch, tx("semitones", "yarım ton"))}
                 min={-12}
                 max={12}
                 step={0.5}
                 onChange={(pitch) => patch({ pitch })}
               />
               <Slider
-                label="Ses yapısı"
-                hint="Sola iri ve erkeksi, sağa küçük ve kadınsı tını."
+                label={tx("Voice shape", "Ses yapısı")}
+                hint={tx("Left sounds bigger and more male, right smaller and more female.", "Sola iri ve erkeksi, sağa küçük ve kadınsı tını.")}
                 value={params.formant}
-                text={signed(params.formant, "yarım ton")}
+                text={signed(params.formant, tx("semitones", "yarım ton"))}
                 min={-6}
                 max={6}
                 step={0.5}
@@ -410,13 +411,13 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
 
           <div className="tk-panel rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Ekolayzer</h3>
+              <h3 className="text-sm font-bold text-white">{tx("Equalizer", "Ekolayzer")}</h3>
               <button
                 type="button"
                 onClick={() => patch({ eq: FLAT_EQ })}
                 className="tk-btn-ghost h-8 px-3 rounded-lg text-xs cursor-pointer"
               >
-                Düz
+                {tx("Flat", "Düz")}
               </button>
             </div>
             <div className="grid grid-cols-7 gap-2">
@@ -441,9 +442,9 @@ export const StudioView: React.FC<StudioViewProps> = ({ active, onNotify }) => {
               ))}
             </div>
             <p className="flex justify-between text-[11px] text-slate-400">
-              <span>Dolgunluk</span>
-              <span>Netlik</span>
-              <span>Parlaklık</span>
+              <span>{tx("Fullness", "Dolgunluk")}</span>
+              <span>{tx("Clarity", "Netlik")}</span>
+              <span>{tx("Brightness", "Parlaklık")}</span>
             </p>
           </div>
         </>

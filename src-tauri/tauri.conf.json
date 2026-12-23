@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TKPlay",
-  "version": "1.8.17",
+  "version": "1.8.18",
   "identifier": "com.tkplay.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -37,7 +37,7 @@
       {
         "ext": ["mp4", "mkv", "webm", "mov", "m4v", "avi"],
         "name": "TKPlay Video",
-        "description": "TKPlay Video Dosyası",
+        "description": "TKPlay Video File",
         "mimeType": "video/mp4",
         "role": "Viewer",
         "rank": "Default"
@@ -45,7 +45,7 @@
       {
         "ext": ["mp3", "m4a", "flac", "wav", "ogg", "opus", "aac"],
         "name": "TKPlay Müzik",
-        "description": "TKPlay Ses Dosyası",
+        "description": "TKPlay Audio File",
         "mimeType": "audio/mpeg",
         "role": "Viewer",
         "rank": "Default"
@@ -60,12 +60,12 @@
     ],
     "publisher": "TKPlay",
     "category": "Music",
-    "shortDescription": "TKPlay — Ciel gömülü tarayıcı, medya indirici ve müzik/video oynatıcı",
-    "longDescription": "Tensura (Ciel) temalı, Rust ile optimize edilmiş reklamsız gömülü tarayıcı, yüksek hızlı medya indirici, klasör/karma oynatma listesi yöneticisi ve video/müzik oynatıcı.",
+    "shortDescription": "TKPlay: music and video player, downloader and browser",
+    "longDescription": "A Tensura (Ciel) themed music and video player with a fast downloader, an ad-free built-in browser, playlists, a music finder and a sound studio.",
     "windows": {
       "nsis": {
         "displayLanguageSelector": false,
-        "languages": ["Turkish", "English"],
+        "languages": ["English", "Turkish"],
         "installMode": "currentUser",
         "compression": "lzma"
       }

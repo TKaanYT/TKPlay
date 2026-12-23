@@ -1,3 +1,4 @@
+use crate::i18n::{pick, turkish_rank};
 use crate::models::{
     AudioPresetOption, EngineStatus, EngineUpdateProgress, FolderTrack, LibraryItem, MediaInfo,
     PlaylistEntry, ResolvedStream, SearchResult, StreamOption, SubtitleTrack, VideoFormatOption,
@@ -89,7 +90,7 @@ pub fn locate_js_runtime() -> Option<String> {
         .clone()
 }
 
-/// Sertifika hatasında ikinci deneme: yt-dlp kendi listesi yerine Windows'un sertifika deposunu kullanır.
+/// Second try after a certificate error: yt-dlp uses the Windows certificate store instead of its own list.
 pub const SYSTEM_CERT_ARGS: [&str; 2] = ["--compat-options", "no-certifi"];
 
 pub fn is_certificate_error(stderr: &str) -> bool {
@@ -97,12 +98,12 @@ pub fn is_certificate_error(stderr: &str) -> bool {
     lower.contains("certificate_verify_failed") || lower.contains("certificate verify failed")
 }
 
-/// Hedef her zaman "--" sonrasına konur: bir siteden gelen metin asla yt-dlp seçeneği sayılmaz.
+/// The target always goes after "--": text coming from a website is never treated as a yt-dlp option.
 pub fn push_target(args: &mut Vec<String>, target: &str) {
     args.extend(["--".to_string(), target.to_string()]);
 }
 
-/// yt-dlp'yi çalıştırır; antivirüsün HTTPS taraması yüzünden sertifika reddedilirse bir kez daha dener.
+/// Runs yt-dlp; if an antivirus scanning HTTPS makes the certificate fail, tries once more.
 pub async fn run_yt_dlp(
     yt_dlp: &Path,
     mut args: Vec<String>,
@@ -129,8 +130,8 @@ pub fn append_js_runtime_arg(args: &mut Vec<String>) {
     }
 }
 
-/// yt-dlp kurulum paketine gömülmez (paket ~20 MB küçülür). Gerektiği ilk anda
-/// GitHub'dan en güncel sürüm indirilir; aynı anda birden fazla indirme yapılmaz.
+/// yt-dlp isn't bundled in the setup file (which is ~20 MB smaller that way). The latest version is
+/// downloaded from GitHub the first time it is needed; never more than one download at a time.
 pub async fn ensure_yt_dlp(app: &AppHandle) -> Option<PathBuf> {
     if let Some(p) = locate_yt_dlp(app) {
         return Some(p);
@@ -146,7 +147,7 @@ pub async fn ensure_yt_dlp(app: &AppHandle) -> Option<PathBuf> {
             EngineUpdateProgress {
                 stage: "error".into(),
                 progress: 0.0,
-                message: format!("yt-dlp indirilemedi: {msg}"),
+                message: tx!("Couldn't download yt-dlp: {msg}", "yt-dlp indirilemedi: {msg}"),
             },
         );
     }
@@ -309,7 +310,7 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
     let bin_dir = app_bin_dir(app);
     tokio::fs::create_dir_all(&bin_dir)
         .await
-        .map_err(|e| format!("Motor dizini oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create the engine folder: {e}", "Motor dizini oluşturulamadı: {e}"))?;
 
     let (download_url, file_name) = if cfg!(windows) {
         (
@@ -333,7 +334,7 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
         EngineUpdateProgress {
             stage: "connecting".into(),
             progress: 5.0,
-            message: "Ciel: En güncel yt-dlp motoru GitHub üzerinden indiriliyor...".into(),
+            message: tx!("Ciel: Downloading the latest yt-dlp engine from GitHub...", "Ciel: En güncel yt-dlp motoru GitHub üzerinden indiriliyor..."),
         },
     );
 
@@ -348,10 +349,10 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
         .get(download_url)
         .send()
         .await
-        .map_err(|e| format!("İndirme bağlantısı kurulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't connect for the download: {e}", "İndirme bağlantısı kurulamadı: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("GitHub yanıt hatası: HTTP {}", resp.status()));
+        return Err(tx!("GitHub answered with an error: HTTP {}", "GitHub yanıt hatası: HTTP {}", resp.status()));
     }
 
     let total = resp.content_length().unwrap_or(0);
@@ -360,16 +361,16 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
 
     let mut file = tokio::fs::File::create(&tmp_path)
         .await
-        .map_err(|e| format!("Geçici dosya oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create a temporary file: {e}", "Geçici dosya oluşturulamadı: {e}"))?;
 
     let mut downloaded: u64 = 0;
     let mut last_emit = Instant::now();
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
-        let bytes = chunk.map_err(|e| format!("İndirme kesildi: {e}"))?;
+        let bytes = chunk.map_err(|e| tx!("The download was cut off: {e}", "İndirme kesildi: {e}"))?;
         file.write_all(&bytes)
             .await
-            .map_err(|e| format!("Dosya yazma hatası: {e}"))?;
+            .map_err(|e| tx!("Couldn't write the file: {e}", "Dosya yazma hatası: {e}"))?;
         downloaded += bytes.len() as u64;
         if total > 0 && last_emit.elapsed() >= Duration::from_millis(150) {
             last_emit = Instant::now();
@@ -379,8 +380,8 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
                 EngineUpdateProgress {
                     stage: "downloading".into(),
                     progress: pct,
-                    message: format!(
-                        "Motor indiriliyor... {:.1} / {:.1} MB",
+                    message: tx!(
+                        "Downloading the engine... {:.1} / {:.1} MB", "Motor indiriliyor... {:.1} / {:.1} MB",
                         downloaded as f64 / 1_048_576.0,
                         total as f64 / 1_048_576.0
                     ),
@@ -392,7 +393,7 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
     drop(file);
     if total > 0 && downloaded != total {
         let _ = tokio::fs::remove_file(&tmp_path).await;
-        return Err("İndirme yarıda kesildi; mevcut motor korundu. Tekrar deneyin.".into());
+        return Err(tx!("The download was cut off; the current engine was kept. Try again.", "İndirme yarıda kesildi; mevcut motor korundu. Tekrar deneyin."));
     }
 
     #[cfg(unix)]
@@ -403,11 +404,11 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
 
     tokio::fs::rename(&tmp_path, &final_path)
         .await
-        .map_err(|e| format!("Motor güncellenirken dosya taşınamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't move the file while updating the engine: {e}", "Motor güncellenirken dosya taşınamadı: {e}"))?;
 
     let ver = get_binary_version(&final_path, "--version")
         .await
-        .unwrap_or_else(|| "Bilinmeyen sürüm".to_string());
+        .unwrap_or_else(|| tx!("Unknown version", "Bilinmeyen sürüm"));
     *engine_ver_cache().write().await = None;
 
     let _ = app.emit(
@@ -415,7 +416,7 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
         EngineUpdateProgress {
             stage: "done".into(),
             progress: 100.0,
-            message: format!("Rapor · Ciel: yt-dlp motoru v{ver} sürümüne güncellendi."),
+            message: tx!("Report · Ciel: the yt-dlp engine was updated to v{ver}.", "Rapor · Ciel: yt-dlp motoru v{ver} sürümüne güncellendi."),
         },
     );
 
@@ -427,49 +428,49 @@ pub fn default_audio_presets() -> Vec<AudioPresetOption> {
         AudioPresetOption {
             id: "mp3-320".into(),
             label: "MP3 · 320 kbps".into(),
-            description: "Stüdyo kalitesi, tüm cihazlarla tam uyumlu".into(),
+            description: tx!("Studio quality, works on every device", "Stüdyo kalitesi, tüm cihazlarla tam uyumlu"),
             format: "mp3".into(),
             bitrate: "320".into(),
         },
         AudioPresetOption {
             id: "mp3-192".into(),
             label: "MP3 · 192 kbps".into(),
-            description: "Yüksek kalite ve dengeli dosya boyutu".into(),
+            description: tx!("High quality with a balanced file size", "Yüksek kalite ve dengeli dosya boyutu"),
             format: "mp3".into(),
             bitrate: "192".into(),
         },
         AudioPresetOption {
             id: "mp3-128".into(),
             label: "MP3 · 128 kbps".into(),
-            description: "Kompakt boyut, mobil arşiv için ideal".into(),
+            description: tx!("Small files, good for phones", "Kompakt boyut, mobil arşiv için ideal"),
             format: "mp3".into(),
             bitrate: "128".into(),
         },
         AudioPresetOption {
             id: "m4a-best".into(),
-            label: "M4A · AAC Orijinal".into(),
-            description: "Yeniden sıkıştırmasız hızlı ve temiz ses".into(),
+            label: tx!("M4A · AAC Original", "M4A · AAC Orijinal"),
+            description: tx!("Fast and clean, not compressed again", "Yeniden sıkıştırmasız hızlı ve temiz ses"),
             format: "m4a".into(),
             bitrate: "0".into(),
         },
         AudioPresetOption {
             id: "opus-best".into(),
-            label: "OPUS · Maksimum Verim".into(),
-            description: "Düşük boyutta kristal netliğinde modern ses".into(),
+            label: tx!("OPUS · Most Efficient", "OPUS · Maksimum Verim"),
+            description: tx!("Clear, modern sound in a small file", "Düşük boyutta kristal netliğinde modern ses"),
             format: "opus".into(),
             bitrate: "0".into(),
         },
         AudioPresetOption {
             id: "flac-lossless".into(),
-            label: "FLAC · Kayıpsız Hi-Fi".into(),
-            description: "Odyofil düzeyinde kayıpsız ses arşivi".into(),
+            label: tx!("FLAC · Lossless Hi-Fi", "FLAC · Kayıpsız Hi-Fi"),
+            description: tx!("Lossless archive for audiophiles", "Odyofil düzeyinde kayıpsız ses arşivi"),
             format: "flac".into(),
             bitrate: "0".into(),
         },
         AudioPresetOption {
             id: "wav-raw".into(),
-            label: "WAV · Sıkıştırmasız".into(),
-            description: "Kurgu ve prodüksiyon için ham ses dosyası".into(),
+            label: tx!("WAV · Uncompressed", "WAV · Sıkıştırmasız"),
+            description: tx!("Raw audio for editing and production", "Kurgu ve prodüksiyon için ham ses dosyası"),
             format: "wav".into(),
             bitrate: "0".into(),
         },
@@ -521,18 +522,18 @@ fn friendly_lang_name(code: &str, raw_name: Option<&str>) -> String {
         }
     }
     match code {
-        "tr" => "Türkçe".into(),
-        "en" | "en-US" | "en-GB" => "İngilizce".into(),
-        "ja" => "Japonca".into(),
-        "de" => "Almanca".into(),
-        "fr" => "Fransızca".into(),
-        "es" => "İspanyolca".into(),
-        "ru" => "Rusça".into(),
-        "ar" => "Arapça".into(),
-        "ko" => "Korece".into(),
-        "pt" | "pt-BR" => "Portekizce".into(),
-        "it" => "İtalyanca".into(),
-        "zh-Hans" | "zh-CN" => "Çince (Basitleştirilmiş)".into(),
+        "tr" => tx!("Turkish", "Türkçe"),
+        "en" | "en-US" | "en-GB" => tx!("English", "İngilizce"),
+        "ja" => tx!("Japanese", "Japonca"),
+        "de" => tx!("German", "Almanca"),
+        "fr" => tx!("French", "Fransızca"),
+        "es" => tx!("Spanish", "İspanyolca"),
+        "ru" => tx!("Russian", "Rusça"),
+        "ar" => tx!("Arabic", "Arapça"),
+        "ko" => tx!("Korean", "Korece"),
+        "pt" | "pt-BR" => tx!("Portuguese", "Portekizce"),
+        "it" => tx!("Italian", "İtalyanca"),
+        "zh-Hans" | "zh-CN" => tx!("Chinese (Simplified)", "Çince (Basitleştirilmiş)"),
         _ => code.to_uppercase(),
     }
 }
@@ -561,10 +562,11 @@ fn parse_subtitles(json: &Value) -> Vec<SubtitleTrack> {
         }
     }
 
-    // Prioritize common languages for official tracks (tr, en, ja first)
+    // Prioritize common languages for official tracks (the interface language first)
+    let tr = turkish_rank();
     tracks.sort_by_key(|t| match t.lang.as_str() {
-        "tr" => 0,
-        "en" | "en-US" | "en-GB" => 1,
+        "tr" => tr,
+        "en" | "en-US" | "en-GB" => 1 - tr,
         "ja" => 2,
         _ => 3,
     });
@@ -596,8 +598,8 @@ fn parse_subtitles(json: &Value) -> Vec<SubtitleTrack> {
             });
         }
         auto_tracks.sort_by_key(|t| match t.lang.as_str() {
-            "tr" => 0,
-            "en" => 1,
+            "tr" => tr,
+            "en" => 1 - tr,
             l if l.ends_with("-orig") => 2,
             "ja" => 3,
             _ => 4,
@@ -650,7 +652,7 @@ fn collect_playlist_entries(node: &Value, fallback_url: &str, out: &mut Vec<Play
         let etitle = entry
             .get("title")
             .and_then(|v| v.as_str())
-            .unwrap_or("İsimsiz Medya")
+            .unwrap_or(pick("Untitled Media", "İsimsiz Medya"))
             .to_string();
         if etitle == "[Deleted video]" || etitle == "[Private video]" || etitle == "[Unavailable video]" {
             continue;
@@ -660,7 +662,7 @@ fn collect_playlist_entries(node: &Value, fallback_url: &str, out: &mut Vec<Play
             .or_else(|| entry.get("channel"))
             .or_else(|| entry.get("artist"))
             .and_then(|v| v.as_str())
-            .unwrap_or("Bilinmeyen Kanal")
+            .unwrap_or(pick("Unknown Channel", "Bilinmeyen Kanal"))
             .to_string();
         let eduration = entry.get("duration").and_then(|v| v.as_f64());
         let ethumb = pick_best_thumbnail(entry).or_else(|| {
@@ -720,7 +722,7 @@ async fn fallback_html_media_probe(page_url: &str) -> Option<(String, String, Op
     let resp = client
         .get(page_url)
         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-        .header("Accept-Language", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7")
+        .header("Accept-Language", pick("en-US,en;q=0.9", "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"))
         .send()
         .await
         .ok()?;
@@ -741,7 +743,7 @@ async fn fallback_html_media_probe(page_url: &str) -> Option<(String, String, Op
         || ctype.contains("mpegurl")
         || ctype.contains("dash+xml")
     {
-        return Some((page_url.to_string(), "Doğrudan Medya Akışı".to_string(), None));
+        return Some((page_url.to_string(), tx!("Direct Media Stream", "Doğrudan Medya Akışı"), None));
     }
 
     let html = resp.text().await.ok()?;
@@ -751,7 +753,7 @@ async fn fallback_html_media_probe(page_url: &str) -> Option<(String, String, Op
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().trim().replace('\n', " "))
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Web Medyası".to_string());
+        .unwrap_or_else(|| tx!("Web Media", "Web Medyası"));
 
     let thumb = Regex::new(r#"(?i)property=["']og:image["'][^>]*content=["']([^"']+)["']"#)
         .ok()
@@ -811,7 +813,7 @@ fn inspect_url_inner<'a>(
     Box::pin(async move {
     let yt_dlp = ensure_yt_dlp(app)
         .await
-        .ok_or_else(|| "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir.".to_string())?;
+        .ok_or_else(|| tx!("Couldn't download the yt-dlp engine. Check your internet connection and try again, or download it in Settings > Ciel Engine.", "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir."))?;
 
     let playlist_mode = allow_playlist || is_explicit_playlist_url(url);
 
@@ -847,13 +849,13 @@ fn inspect_url_inner<'a>(
     let has_cookies = !cookies_browser.trim().is_empty() && cookies_browser.trim() != "none";
     let mut output = run_yt_dlp(&yt_dlp, build_args(has_cookies), url)
         .await
-        .map_err(|e| format!("Medya analiz motoru çalıştırılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't run the media engine: {e}", "Medya analiz motoru çalıştırılamadı: {e}"))?;
 
     // If cookies failed (e.g. locked browser profile) and stdout is empty, retry cleanly without cookies
     if !output.status.success() && has_cookies && output.stdout.is_empty() {
         output = run_yt_dlp(&yt_dlp, build_args(false), url)
             .await
-            .map_err(|e| format!("Medya analiz motoru çalıştırılamadı: {e}"))?;
+            .map_err(|e| tx!("Couldn't run the media engine: {e}", "Medya analiz motoru çalıştırılamadı: {e}"))?;
     }
 
     // Universal HTML Media Fallback when yt-dlp doesn't support a site directly!
@@ -873,7 +875,7 @@ fn inspect_url_inner<'a>(
                     )
                     .await
                     {
-                        if info.title == "İsimsiz Medya" || info.title.is_empty() {
+                        if info.title == pick("Untitled Media", "İsimsiz Medya") || info.title.is_empty() {
                             info.title = fallback_title;
                         }
                         if info.thumbnail.is_none() {
@@ -898,13 +900,13 @@ fn inspect_url_inner<'a>(
                     view_count: None,
                     upload_date: None,
                     description: None,
-                    extractor: "Evrensel Web Yakalayıcı".into(),
+                    extractor: tx!("Universal Web Catcher", "Evrensel Web Yakalayıcı"),
                     is_playlist: false,
                     playlist_count: 0,
                     entries: vec![],
                     video_formats: vec![VideoFormatOption {
                         format_id: "best".into(),
-                        quality_label: "En İyi Mevcut Kalite".into(),
+                        quality_label: tx!("Best Available Quality", "En İyi Mevcut Kalite"),
                         height: 1080,
                         width: 1920,
                         fps: None,
@@ -927,7 +929,7 @@ fn inspect_url_inner<'a>(
 
     let raw = String::from_utf8_lossy(&output.stdout);
     let json: Value = serde_json::from_str(&raw)
-        .map_err(|e| format!("Medya verisi ayrıştırılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't read the media data: {e}", "Medya verisi ayrıştırılamadı: {e}"))?;
 
     let is_playlist = json.get("_type").and_then(|v| v.as_str()) == Some("playlist")
         && json.get("entries").and_then(|v| v.as_array()).is_some();
@@ -1091,14 +1093,14 @@ fn inspect_url_inner<'a>(
     let title = json
         .get("title")
         .and_then(|v| v.as_str())
-        .unwrap_or("İsimsiz Medya")
+        .unwrap_or(pick("Untitled Media", "İsimsiz Medya"))
         .to_string();
     let uploader = json
         .get("uploader")
         .or_else(|| json.get("channel"))
         .or_else(|| json.get("extractor_key"))
         .and_then(|v| v.as_str())
-        .unwrap_or("Bilinmeyen Kaynak")
+        .unwrap_or(pick("Unknown Source", "Bilinmeyen Kaynak"))
         .to_string();
     let id = json
         .get("id")
@@ -1156,13 +1158,13 @@ pub async fn fetch_subtitle_content(
 ) -> Result<String, String> {
     let yt_dlp = ensure_yt_dlp(app)
         .await
-        .ok_or_else(|| "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir.".to_string())?;
+        .ok_or_else(|| tx!("Couldn't download the yt-dlp engine. Check your internet connection and try again, or download it in Settings > Ciel Engine.", "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir."))?;
     let ffmpeg = locate_ffmpeg(app);
 
     let tmp_dir = std::env::temp_dir().join(format!("tkplay-subs-{}", Uuid::new_v4()));
     tokio::fs::create_dir_all(&tmp_dir)
         .await
-        .map_err(|e| format!("Geçici altyazı klasörü oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create a temporary subtitle folder: {e}", "Geçici altyazı klasörü oluşturulamadı: {e}"))?;
 
     let convert_target = if format.eq_ignore_ascii_case("vtt") {
         "vtt"
@@ -1200,7 +1202,7 @@ pub async fn fetch_subtitle_content(
 
     let output = run_yt_dlp(&yt_dlp, args, url)
         .await
-        .map_err(|e| format!("Altyazı çekilemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't get the subtitles: {e}", "Altyazı çekilemedi: {e}"))?;
 
     let mut found_content: Option<String> = None;
     if let Ok(mut rd) = tokio::fs::read_dir(&tmp_dir).await {
@@ -1222,7 +1224,7 @@ pub async fn fetch_subtitle_content(
         _ => {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             return Err(if stderr.is_empty() {
-                format!("'{lang}' dilinde indirilebilir altyazı bulunamadı.")
+                tx!("No subtitles to download in '{lang}'.", "'{lang}' dilinde indirilebilir altyazı bulunamadı.")
             } else {
                 humanize_yt_dlp_error(&stderr)
             });
@@ -1282,7 +1284,7 @@ pub async fn save_subtitle_file(
 ) -> Result<String, String> {
     tokio::fs::create_dir_all(output_dir)
         .await
-        .map_err(|e| format!("Altyazı klasörü oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create the subtitle folder: {e}", "Altyazı klasörü oluşturulamadı: {e}"))?;
 
     let safe_title: String = title
         .chars()
@@ -1311,7 +1313,7 @@ pub async fn save_subtitle_file(
     let out_path = PathBuf::from(output_dir).join(format!("{safe_title} [{lang}].{ext}"));
     tokio::fs::write(&out_path, content.as_bytes())
         .await
-        .map_err(|e| format!("Altyazı dosyası yazılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't write the subtitle file: {e}", "Altyazı dosyası yazılamadı: {e}"))?;
 
     Ok(out_path.to_string_lossy().to_string())
 }
@@ -1330,7 +1332,7 @@ pub async fn search_media(
 
     let yt_dlp = ensure_yt_dlp(app)
         .await
-        .ok_or_else(|| "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir.".to_string())?;
+        .ok_or_else(|| tx!("Couldn't download the yt-dlp engine. Check your internet connection and try again, or download it in Settings > Ciel Engine.", "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir."))?;
 
     let search_spec = format!("ytsearch{capped}:{query}");
 
@@ -1345,7 +1347,7 @@ pub async fn search_media(
 
     let output = run_yt_dlp(&yt_dlp, args, &search_spec)
         .await
-        .map_err(|e| format!("Arama başlatılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't start the search: {e}", "Arama başlatılamadı: {e}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -1354,7 +1356,7 @@ pub async fn search_media(
 
     let raw = String::from_utf8_lossy(&output.stdout);
     let json: Value = serde_json::from_str(&raw)
-        .map_err(|e| format!("Arama sonuçları ayrıştırılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't read the search results: {e}", "Arama sonuçları ayrıştırılamadı: {e}"))?;
 
     let mut results = Vec::new();
     if let Some(entries) = json.get("entries").and_then(|v| v.as_array()) {
@@ -1382,7 +1384,7 @@ pub async fn search_media(
             let title = item
                 .get("title")
                 .and_then(|v| v.as_str())
-                .unwrap_or("İsimsiz Video")
+                .unwrap_or(pick("Untitled Video", "İsimsiz Video"))
                 .to_string();
             let uploader = item
                 .get("uploader")
@@ -1428,7 +1430,7 @@ async fn fetch_stream_json_cached(
         return Ok(hit);
     }
 
-    // Ön yükleme sürerken aynı parçaya tıklanırsa bağlantı ikinci kez çözülmez, ilkinin sonucu beklenir.
+    // If a track is clicked while it is being preloaded, the link isn't resolved twice; the first result is awaited.
     static IN_FLIGHT: OnceLock<StreamGates> = OnceLock::new();
     let gate = {
         let mut gates = IN_FLIGHT.get_or_init(Default::default).lock().await;
@@ -1442,10 +1444,10 @@ async fn fetch_stream_json_cached(
 
     let yt_dlp = ensure_yt_dlp(app)
         .await
-        .ok_or_else(|| "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir.".to_string())?;
+        .ok_or_else(|| tx!("Couldn't download the yt-dlp engine. Check your internet connection and try again, or download it in Settings > Ciel Engine.", "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir."))?;
 
-    // YouTube'da önce JavaScript motorsuz (yaklaşık iki kat hızlı) denenir; adres yarıda
-    // kesilen türdense ya da hata çıkarsa yavaş ama güvenilir yol kullanılır.
+    // For YouTube, the way without a JavaScript engine (about twice as fast) is tried first; if the address is
+    // of the kind that gets cut off, or there is an error, the slower but reliable way is used.
     if cookies_browser.trim().is_empty()
         && crate::youtube_fast::extract_youtube_video_id(url).is_some()
     {
@@ -1493,17 +1495,17 @@ async fn dump_stream_json(
 
     let output = run_yt_dlp(yt_dlp, args, url)
         .await
-        .map_err(|e| format!("Akış çözümlenemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't resolve the stream: {e}", "Akış çözümlenemedi: {e}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(humanize_yt_dlp_error(&stderr));
     }
 
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("Akış bilgisi okunamadı: {e}"))
+    serde_json::from_slice(&output.stdout).map_err(|e| tx!("Couldn't read the stream info: {e}", "Akış bilgisi okunamadı: {e}"))
 }
 
-/// YouTube bazı adreslerde yalnızca ilk 1 MB'ı verir (sonrası 403): şarkı bir dakika sonra susar.
+/// For some addresses YouTube serves only the first 1 MB (then 403): the song goes silent after a minute.
 async fn streams_past_first_chunk(json: &Value) -> bool {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let formats = json.get("formats").and_then(|v| v.as_array());
@@ -1574,13 +1576,13 @@ pub async fn resolve_stream(
     let title = json
         .get("title")
         .and_then(|v| v.as_str())
-        .unwrap_or("Medya Akışı")
+        .unwrap_or(pick("Media Stream", "Medya Akışı"))
         .to_string();
     let uploader = json
         .get("uploader")
         .or_else(|| json.get("channel"))
         .and_then(|v| v.as_str())
-        .unwrap_or("Bilinmeyen")
+        .unwrap_or(pick("Unknown", "Bilinmeyen"))
         .to_string();
     let thumbnail = pick_best_thumbnail(&json);
     let duration = json.get("duration").and_then(|v| v.as_f64());
@@ -1662,7 +1664,7 @@ pub async fn resolve_stream(
                 thumbnail,
                 duration,
                 source_url: url.to_string(),
-                quality_label: format!("Ses Akışı · {} {} kbps", ext.to_uppercase(), abr),
+                quality_label: tx!("Audio Stream · {} {} kbps", "Ses Akışı · {} {} kbps", ext.to_uppercase(), abr),
                 media_type: "audio".into(),
                 proxy_url,
                 audio_proxy_url: None,
@@ -1671,8 +1673,8 @@ pub async fn resolve_stream(
         }
     }
 
-    // Varsayılan: hızlı açılan en düşük birleşik (ses + görüntü) akış; yoksa 480p'ye kadar en iyisi.
-    // Kullanıcı 720p/1080p/4K'ya tek tıkla geçer (önbellekten anında gelir).
+    // Default: the lowest combined (audio + video) stream, which opens fast; otherwise the best one up to 480p.
+    // The user can switch to 720p/1080p/4K with one click (it comes from the cache at once).
     let chosen = if let Some(target_h) = preferred_height {
         quality_map
             .iter()
@@ -1730,7 +1732,7 @@ pub async fn resolve_stream(
             thumbnail,
             duration,
             source_url: url.to_string(),
-            quality_label: "Otomatik".into(),
+            quality_label: tx!("Auto", "Otomatik"),
             media_type: if mode == "audio" { "audio" } else { "video" }.into(),
             proxy_url,
             audio_proxy_url: None,
@@ -1738,7 +1740,7 @@ pub async fn resolve_stream(
         });
     }
 
-    Err("Bu bağlantı için doğrudan oynatılabilir akış bulunamadı. İndirip çevrimdışı oynatmayı deneyebilirsiniz.".into())
+    Err(tx!("No directly playable stream was found for this link. You can download it and play it offline.", "Bu bağlantı için doğrudan oynatılabilir akış bulunamadı. İndirip çevrimdışı oynatmayı deneyebilirsiniz."))
 }
 
 pub async fn convert_local_to_audio(
@@ -1749,16 +1751,16 @@ pub async fn convert_local_to_audio(
     output_dir: &str,
 ) -> Result<LibraryItem, String> {
     let ffmpeg = locate_ffmpeg(app)
-        .ok_or_else(|| "FFmpeg bulunamadı. Dönüştürme işlemi için FFmpeg gereklidir.".to_string())?;
+        .ok_or_else(|| tx!("FFmpeg wasn't found. It is needed to convert files. To install it, run this in a terminal: winget install Gyan.FFmpeg", "FFmpeg bulunamadı. Dönüştürme işlemi için FFmpeg gereklidir."))?;
 
     let in_path = PathBuf::from(input_path);
     if !in_path.is_file() {
-        return Err("Seçilen kaynak dosya bulunamadı.".into());
+        return Err(tx!("The chosen file wasn't found.", "Seçilen kaynak dosya bulunamadı."));
     }
 
     tokio::fs::create_dir_all(output_dir)
         .await
-        .map_err(|e| format!("Hedef klasör oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create the target folder: {e}", "Hedef klasör oluşturulamadı: {e}"))?;
 
     let stem = in_path
         .file_stem()
@@ -1766,7 +1768,7 @@ pub async fn convert_local_to_audio(
         .unwrap_or("converted")
         .to_string();
     let fmt = audio_format.to_ascii_lowercase();
-    // Aynı adda dosya varsa üzerine yazmaz, "(1)" ekler.
+    // If a file with the same name exists, it isn't overwritten; "(1)" is added.
     let out_path =
         crate::browser::unique_download_path(Path::new(output_dir), &format!("{stem}.{fmt}"));
 
@@ -1827,12 +1829,12 @@ pub async fn convert_local_to_audio(
         .args(&args)
         .output()
         .await
-        .map_err(|e| format!("FFmpeg dönüştürme başlatılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't start the FFmpeg conversion: {e}", "FFmpeg dönüştürme başlatılamadı: {e}"))?;
 
     if !output.status.success() {
         let _ = tokio::fs::remove_file(&out_path).await;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Ses dönüştürme başarısız: {}", stderr.lines().last().unwrap_or("")));
+        return Err(tx!("Audio conversion failed: {}", "Ses dönüştürme başarısız: {}", stderr.lines().last().unwrap_or("")));
     }
 
     let file_size = tokio::fs::metadata(&out_path)
@@ -1841,8 +1843,8 @@ pub async fn convert_local_to_audio(
         .unwrap_or(0);
 
     let quality_label = match fmt.as_str() {
-        "flac" => "FLAC · Kayıpsız Hi-Fi".into(),
-        "wav" => "WAV · Sıkıştırmasız".into(),
+        "flac" => tx!("FLAC · Lossless Hi-Fi", "FLAC · Kayıpsız Hi-Fi"),
+        "wav" => tx!("WAV · Uncompressed", "WAV · Sıkıştırmasız"),
         "m4a" => "M4A · 256 kbps".into(),
         "opus" => "OPUS · 192 kbps".into(),
         _ => format!("MP3 · {bitrate_num} kbps"),
@@ -1851,7 +1853,7 @@ pub async fn convert_local_to_audio(
     Ok(LibraryItem {
         id: Uuid::new_v4().to_string(),
         title: stem,
-        uploader: "Yerel Dönüştürücü".into(),
+        uploader: tx!("Local Converter", "Yerel Dönüştürücü"),
         source_url: String::new(),
         thumbnail: None,
         file_path: out_path.to_string_lossy().to_string(),
@@ -1869,39 +1871,39 @@ pub async fn convert_local_to_audio(
 pub fn humanize_yt_dlp_error(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
     if lower.contains("private video") {
-        return "Bu video gizli (Private) olarak ayarlanmış, erişilemiyor.".into();
+        return tx!("This video is private and can't be opened.", "Bu video gizli (Private) olarak ayarlanmış, erişilemiyor.");
     }
     if lower.contains("unable to download video subtitles")
         || (lower.contains("subtitles") && lower.contains("429"))
     {
-        return "YouTube altyazı isteğini geçici olarak sınırladı (429). Medya altyazısız indirilebilir; biraz sonra tekrar dene.".into();
+        return tx!("YouTube is limiting subtitle requests for now (429). You can download without subtitles, or try again later.", "YouTube altyazı isteğini geçici olarak sınırladı (429). Medya altyazısız indirilebilir; biraz sonra tekrar dene.");
     }
     if lower.contains("requested format is not available")
         || lower.contains("only images are available")
     {
-        return "YouTube bu oturumda indirilebilir ses/görüntü akışı vermedi. Ayarlar > Motor'dan yt-dlp'yi güncelleyip tekrar dene.".into();
+        return tx!("YouTube gave no downloadable stream this time. Update yt-dlp in Settings > Ciel Engine and try again.", "YouTube bu oturumda indirilebilir ses/görüntü akışı vermedi. Ayarlar > Motor'dan yt-dlp'yi güncelleyip tekrar dene.");
     }
     if lower.contains("video unavailable")
         || lower.contains("this video is not available")
         || lower.contains("not available in your country")
         || lower.contains("has been removed")
     {
-        return "Bu video kaldırılmış veya bölgenizde kullanılamıyor.".into();
+        return tx!("This video was removed or isn't available in your region.", "Bu video kaldırılmış veya bölgenizde kullanılamıyor.");
     }
     if lower.contains("sign in to confirm your age") || lower.contains("age-restricted") {
-        return "Bu içerik yaş kısıtlamalı, giriş gerektirdiği için doğrudan çekilemedi.".into();
+        return tx!("This content is age-restricted and needs a sign-in, so it couldn't be opened.", "Bu içerik yaş kısıtlamalı, giriş gerektirdiği için doğrudan çekilemedi.");
     }
     if lower.contains("unsupported url") {
-        return "Bu bağlantı formatı desteklenmiyor. Geçerli bir video/müzik linki yapıştırın.".into();
+        return tx!("This kind of link isn't supported. Paste a valid video or music link.", "Bu bağlantı formatı desteklenmiyor. Geçerli bir video/müzik linki yapıştırın.");
     }
     if is_certificate_error(raw) {
-        return "Sitenin güvenlik sertifikası doğrulanamadı. Bilgisayarın tarih/saatini ve antivirüsün HTTPS taramasını kontrol edip tekrar dene.".into();
+        return tx!("The site's security certificate couldn't be verified. Check your PC's date and time and your antivirus's HTTPS scanning, then try again.", "Sitenin güvenlik sertifikası doğrulanamadı. Bilgisayarın tarih/saatini ve antivirüsün HTTPS taramasını kontrol edip tekrar dene.");
     }
     if lower.contains("timed out") || lower.contains("connection") || lower.contains("getaddrinfo") {
-        return "İnternet bağlantısı zaman aşımına uğradı. Bağlantınızı kontrol edip tekrar deneyin.".into();
+        return tx!("The connection timed out. Check your internet and try again.", "İnternet bağlantısı zaman aşımına uğradı. Bağlantınızı kontrol edip tekrar deneyin.");
     }
     if lower.contains("http error 403") || lower.contains("429") {
-        return "Site geçici erişim kısıtlaması (403/429) uyguladı. Ayarlar'dan yt-dlp motorunu güncelleyip tekrar deneyin.".into();
+        return tx!("The site is blocking access for now (403/429). Update the yt-dlp engine in Settings and try again.", "Site geçici erişim kısıtlaması (403/429) uyguladı. Ayarlar'dan yt-dlp motorunu güncelleyip tekrar deneyin.");
     }
     let clean = raw
         .lines()
@@ -1912,7 +1914,7 @@ pub fn humanize_yt_dlp_error(raw: &str) -> String {
         .trim()
         .to_string();
     if clean.is_empty() {
-        "Bilinmeyen bir medya motoru hatası oluştu.".into()
+        tx!("An unknown media engine error occurred.", "Bilinmeyen bir medya motoru hatası oluştu.")
     } else {
         clean
     }
@@ -1921,12 +1923,12 @@ pub fn humanize_yt_dlp_error(raw: &str) -> String {
 pub fn scan_folder_media(folder_path: &str) -> Result<Vec<FolderTrack>, String> {
     let root = PathBuf::from(folder_path);
     if !root.is_dir() {
-        return Err("Seçilen klasör bulunamadı veya erişilemiyor.".into());
+        return Err(tx!("The chosen folder wasn't found or can't be opened.", "Seçilen klasör bulunamadı veya erişilemiyor."));
     }
     let folder_name = root
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("Klasör")
+        .unwrap_or(pick("Folder", "Klasör"))
         .to_string();
 
     let mut tracks = Vec::new();
@@ -1963,7 +1965,7 @@ fn collect_folder_tracks(
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        // Tür bilgisi klasör listesinde hazır gelir; yalnızca kısayollar için diske ayrıca bakılır.
+        // The folder listing already has the type; the disk is only checked again for shortcuts.
         let Ok(kind) = entry.file_type() else {
             continue;
         };
@@ -1986,7 +1988,7 @@ fn collect_folder_tracks(
         let file_name = path
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("Medya")
+            .unwrap_or(pick("Media", "Medya"))
             .to_string();
         let raw_title = path
             .file_stem()
@@ -2019,7 +2021,7 @@ mod tests {
         let app = axum::Router::new()
             .route("/cut", axum::routing::get(|| async { axum::http::StatusCode::FORBIDDEN }))
             .route("/full", axum::routing::get(|| async { axum::http::StatusCode::PARTIAL_CONTENT }))
-            // 1 MB'tan kısa şarkı: sunucu 416 der, akış yine de tamdır.
+            // A song shorter than 1 MB: the server says 416, but the stream is complete anyway.
             .route("/short", axum::routing::get(|| async { axum::http::StatusCode::RANGE_NOT_SATISFIABLE }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

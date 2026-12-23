@@ -1,3 +1,4 @@
+use crate::i18n::pick;
 use crate::db::Database;
 use crate::extensions;
 use crate::models::{BrowserFileDownload, BrowserStateSnapshot, BrowserTabInfo};
@@ -91,7 +92,7 @@ pub(crate) fn unique_download_path(dir: &Path, file_name: &str) -> PathBuf {
     dir.join(format!("{}-{}", Uuid::new_v4().simple(), base_name))
 }
 
-/// Eklenti düğmesinin kullandığı adresi herhangi bir site de açabilir; yalnızca gerçek web bağlantıları kabul edilir.
+/// Any website can open the address used by the extension button, so only real web links are accepted.
 fn is_web_url(raw: &str) -> bool {
     Url::parse(raw).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }
@@ -100,6 +101,14 @@ pub struct EmbeddedBrowserManager {
     inner: Mutex<BrowserInner>,
     blocked_ads_count: AtomicU64,
     adblock_enabled: AtomicBool,
+}
+
+fn new_tab_title(incognito: bool) -> String {
+    if incognito {
+        tx!("Private Tab", "Gizli Sekme")
+    } else {
+        tx!("New Tab", "Yeni Sekme")
+    }
 }
 
 impl EmbeddedBrowserManager {
@@ -133,7 +142,7 @@ impl EmbeddedBrowserManager {
     pub fn set_download_dir(&self, app: &AppHandle, dir: &str) -> Result<BrowserStateSnapshot, String> {
         let p = PathBuf::from(dir.trim());
         if !p.is_dir() {
-            return Err("Geçerli bir klasör seçin.".into());
+            return Err(tx!("Choose a valid folder.", "Geçerli bir klasör seçin."));
         }
         {
             let mut guard = self.lock_inner();
@@ -159,7 +168,18 @@ impl EmbeddedBrowserManager {
     pub fn snapshot(&self) -> BrowserStateSnapshot {
         let guard = self.lock_inner();
         BrowserStateSnapshot {
-            tabs: guard.tabs.clone(),
+            tabs: guard
+                .tabs
+                .iter()
+                .cloned()
+                .map(|mut tab| {
+                    // The language may have changed since the tab was opened.
+                    if tab.url == "tkplay://newtab" {
+                        tab.title = new_tab_title(tab.incognito);
+                    }
+                    tab
+                })
+                .collect(),
             active_tab_id: guard.active_tab_id.clone(),
             blocked_ads_count: self.blocked_ads_count.load(Ordering::Relaxed),
             browser_download_dir: guard.download_dir.to_string_lossy().to_string(),
@@ -178,7 +198,7 @@ impl EmbeddedBrowserManager {
             return Url::parse("https://www.google.com").map_err(|e| e.to_string());
         }
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-            return Url::parse(trimmed).map_err(|e| format!("Geçersiz adres: {e}"));
+            return Url::parse(trimmed).map_err(|e| tx!("Invalid address: {e}", "Geçersiz adres: {e}"));
         }
         let lower = trimmed.to_ascii_lowercase();
         if lower == "localhost"
@@ -210,7 +230,7 @@ impl EmbeddedBrowserManager {
             }
             _ => Url::parse_with_params("https://www.google.com/search", &[("q", trimmed)]),
         }
-        .map_err(|e| format!("Arama adresi oluşturulamadı: {e}"))
+        .map_err(|e| tx!("Couldn't build the search address: {e}", "Arama adresi oluşturulamadı: {e}"))
     }
 
     fn spawn_webview_for_tab(
@@ -225,7 +245,7 @@ impl EmbeddedBrowserManager {
     ) -> Result<(), String> {
         let main_win = app
             .get_window("main")
-            .ok_or_else(|| "Ana pencere bulunamadı.".to_string())?;
+            .ok_or_else(|| tx!("The main window wasn't found.", "Ana pencere bulunamadı."))?;
 
         let exts = db.list_extensions().unwrap_or_default();
         let adblock_on = exts.iter().any(|e| e.id == "ciel-adshield" && e.enabled);
@@ -330,7 +350,7 @@ impl EmbeddedBrowserManager {
                 }
             })
             .on_navigation(move |nav_url| {
-                // Uygulamanın kendi iç adresleri site sekmelerinde açılamaz.
+                // The app's own internal addresses can't be opened in website tabs.
                 if matches!(
                     nav_url.host_str(),
                     Some("tauri.localhost" | "ipc.localhost" | "asset.localhost")
@@ -482,7 +502,7 @@ impl EmbeddedBrowserManager {
                 LogicalPosition::new(bounds.x, bounds.y),
                 LogicalSize::new(w, h),
             )
-            .map_err(|e| format!("Gömülü sekme oluşturulamadı: {e}"))?;
+            .map_err(|e| tx!("Couldn't create the tab: {e}", "Gömülü sekme oluşturulamadı: {e}"))?;
 
         if !show_now || !bounds.visible || bounds.width < 10.0 || bounds.height < 10.0 {
             let _ = webview.hide();
@@ -511,11 +531,7 @@ impl EmbeddedBrowserManager {
                 let prev = guard.active_tab_id.clone();
                 guard.tabs.push(BrowserTabInfo {
                     id: tab_id.clone(),
-                    title: if incognito {
-                        "Gizli Sekme".to_string()
-                    } else {
-                        "Yeni Sekme".to_string()
-                    },
+                    title: new_tab_title(incognito),
                     url: "tkplay://newtab".to_string(),
                     incognito,
                     loading: false,
@@ -538,7 +554,7 @@ impl EmbeddedBrowserManager {
         let parsed = Self::normalize_url(trimmed, search_engine)?;
         let initial_title = parsed
             .host_str()
-            .unwrap_or("Yeni Sekme")
+            .unwrap_or(pick("New Tab", "Yeni Sekme"))
             .trim_start_matches("www.")
             .to_string();
 
@@ -548,7 +564,7 @@ impl EmbeddedBrowserManager {
             guard.tabs.push(BrowserTabInfo {
                 id: tab_id.clone(),
                 title: if incognito {
-                    format!("Gizli · {initial_title}")
+                    tx!("Private · {initial_title}", "Gizli · {initial_title}")
                 } else {
                     initial_title
                 },
@@ -584,7 +600,7 @@ impl EmbeddedBrowserManager {
             let mut guard = self.lock_inner();
             let target = match guard.tabs.iter().find(|t| t.id == tab_id) {
                 Some(t) => t.clone(),
-                None => return Err("Sekme bulunamadı.".into()),
+                None => return Err(tx!("The tab wasn't found.", "Sekme bulunamadı.")),
             };
             guard.active_tab_id = Some(tab_id.to_string());
             let ids: Vec<String> = guard.tabs.iter().map(|t| t.id.clone()).collect();
@@ -676,11 +692,7 @@ impl EmbeddedBrowserManager {
                 let mut guard = self.lock_inner();
                 if let Some(tab) = guard.tabs.iter_mut().find(|t| t.id == tab_id) {
                     tab.url = "tkplay://newtab".to_string();
-                    tab.title = if tab.incognito {
-                        "Gizli Sekme".to_string()
-                    } else {
-                        "Yeni Sekme".to_string()
-                    };
+                    tab.title = new_tab_title(tab.incognito);
                     tab.loading = false;
                 }
             }
@@ -700,10 +712,10 @@ impl EmbeddedBrowserManager {
                 tab.loading = true;
                 let host = parsed
                     .host_str()
-                    .unwrap_or("Yükleniyor...")
+                    .unwrap_or(pick("Loading...", "Yükleniyor..."))
                     .trim_start_matches("www.");
                 tab.title = if tab.incognito {
-                    format!("Gizli · {host}")
+                    tx!("Private · {host}", "Gizli · {host}")
                 } else {
                     host.to_string()
                 };
@@ -714,7 +726,7 @@ impl EmbeddedBrowserManager {
 
         if let Some(wv) = app.get_webview(tab_id) {
             wv.navigate(parsed.clone())
-                .map_err(|e| format!("Sayfaya gidilemedi: {e}"))?;
+                .map_err(|e| tx!("Couldn't open the page: {e}", "Sayfaya gidilemedi: {e}"))?;
             if is_active && bounds.visible && bounds.width >= 10.0 && bounds.height >= 10.0 {
                 let _ = wv.set_position(LogicalPosition::new(bounds.x, bounds.y));
                 let _ = wv.set_size(LogicalSize::new(bounds.width, bounds.height));
@@ -740,7 +752,7 @@ impl EmbeddedBrowserManager {
             _ => return Ok(()),
         };
         wv.eval(js)
-            .map_err(|e| format!("Tarayıcı komutu çalıştırılamadı: {e}"))
+            .map_err(|e| tx!("Couldn't run the browser command: {e}", "Tarayıcı komutu çalıştırılamadı: {e}"))
     }
 
     pub fn reload_active_tab_with_extensions(
@@ -814,7 +826,7 @@ impl EmbeddedBrowserManager {
             .filter(|u| u != "tkplay://newtab")
     }
 
-    /// Pencere geri gelince etkin sekme yeniden görünür.
+    /// Shows the active tab again when the window comes back.
     pub fn show_current<R: Runtime>(&self, app: &AppHandle<R>) {
         let b = self.lock_inner().bounds;
         let _ = self.set_bounds(app, b.x, b.y, b.width, b.height, b.visible);

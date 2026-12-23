@@ -36,7 +36,7 @@ import { api } from "../api";
 import type { OnlinePlaylist, PlayerTrack, SearchResult, TrackLyrics } from "../types";
 import { formatDuration, isLikelyUrl, matchesSearch, normalizeUrl } from "../utils";
 
-// Oynatıcı tercihleri uygulama kapansa da korunur (ses, sessiz, hız, döngü, karıştır, altyazı, mod).
+// The player preferences survive closing the app (volume, mute, speed, loop, shuffle, subtitles, mode).
 const PLAYER_PREFS_KEY = "tkplay.player.prefs.v1";
 interface PlayerPrefs {
   volume: number;
@@ -78,6 +78,7 @@ export function loadPlayerPrefs(): PlayerPrefs {
   }
 }
 import { MagicCircleRing } from "./TempestCrest";
+import { tx } from "../i18n";
 
 type SinkMediaEl = HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
 
@@ -186,7 +187,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
   const lyricsSeqRef = useRef(0);
   const loadLyricsForTrack = useCallback(
     async (target: PlayerTrack, forceOnline = false, customQuery?: string) => {
-      // Geç gelen eski yanıt yeni parçanın sözlerinin üzerine yazmasın.
+      // An old answer that arrives late must not overwrite the lyrics of the new track.
       const seq = ++lyricsSeqRef.current;
       const isLatest = () => seq === lyricsSeqRef.current;
       setLyricsLoading(true);
@@ -262,9 +263,9 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
     try {
       const saved = await api.saveTrackLyricsSidecar(track.filePath, lyrics.rawLrc);
       setLyrics((prev) => (prev ? { ...prev, source: "local", savedPath: saved } : prev));
-      onNotify("success", "Altyazı Kaydedildi", `Müziğin yanına kaydedildi: ${saved}`);
+      onNotify("success", tx("Subtitles Saved", "Altyazı Kaydedildi"), tx(`Saved next to the music: ${saved}`, `Müziğin yanına kaydedildi: ${saved}`));
     } catch (err) {
-      onNotify("error", "Kaydedilemedi", String(err));
+      onNotify("error", tx("Couldn't Save", "Kaydedilemedi"), String(err));
     }
   };
 
@@ -378,7 +379,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
     startPlay();
   }, [track?.id, track?.proxyUrl, track?.audioProxyUrl]);
 
-  // Tercihleri kısa bir gecikmeyle kaydet (ses kaydırıcısı sürüklenirken her adımda yazmasın).
+  // Save the preferences after a short delay (so dragging the volume slider doesn't write at every step).
   useEffect(() => {
     const id = window.setTimeout(() => {
       try {
@@ -393,7 +394,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
         };
         localStorage.setItem(PLAYER_PREFS_KEY, JSON.stringify(prefs));
       } catch {
-        // depolama kullanılamıyorsa sessizce geç
+        // if storage isn't available, skip silently
       }
     }, 300);
     return () => window.clearTimeout(id);
@@ -457,8 +458,8 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
   };
 
   // ── Tek komut merkezi ────────────────────────────────────────────────────
-  // Klavye medya tuşları (Windows medya denetimleri), sistem tepsisi menüsü ve
-  // telefondan uzaktan kumanda aynı komutları buradan çalıştırır.
+  // The keyboard media keys (Windows media controls), the system tray menu and
+  // the remote control on the phone all run the same commands from here.
   type PlayerCommand = {
     action:
       | "toggle"
@@ -514,7 +515,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
       case "next":
         return c.onNext();
       case "prev":
-        // Şarkının 3. saniyesinden sonra "önceki" önce başa sarar (alışılmış davranış).
+        // After the 3rd second of a song, "previous" first goes back to its start (the usual behavior).
         if (c.currentTime > 3) return c.handleSeek(0);
         return c.onPrev();
       case "seek":
@@ -544,7 +545,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
     }
   }, []);
 
-  // Sistem tepsisi ve uzaktan kumandadan gelen komutlar.
+  // Commands from the system tray and the remote control.
   useEffect(() => {
     const unlisteners: (() => void)[] = [];
     let disposed = false;
@@ -568,8 +569,8 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
     };
   }, [runCommand]);
 
-  // Klavyedeki medya tuşları (Oynat/Duraklat, Sonraki, Önceki) ve Windows ses
-  // açılır penceresindeki denetimler Media Session API üzerinden buraya gelir.
+  // The media keys on the keyboard (Play/Pause, Next, Previous) and the controls in the Windows
+  // volume popup arrive here through the Media Session API.
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
@@ -598,7 +599,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
       try {
         ms.setActionHandler(action, handler);
       } catch {
-        // bu eylem desteklenmiyor
+        // this action isn't supported
       }
     }
     return () => {
@@ -630,7 +631,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
     }
   }, [Math.floor(currentTime), duration, playbackRate]);
 
-  // Uzaktan kumanda (telefon) için çalan parçanın durumunu arka uca bildir.
+  // Tells the backend the state of the playing track, for the remote control (phone).
   const lastRemotePushRef = useRef(0);
   const lastRemoteTrackRef = useRef<string | null>(null);
   useEffect(() => {
@@ -638,9 +639,9 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
       lastRemoteTrackRef.current = null;
       return;
     }
-    // Oynat/duraklat, parça, ses ve sıra değişiklikleri hemen; yalnızca konum
-    // ilerlemesi saniyede en fazla bir kez bildirilir (duraklatınca konum değişmediği
-    // için "duraklatıldı" bilgisi de mutlaka hemen gitmeli).
+    // Play/pause, track, volume and queue changes are sent at once; only the position
+    // is sent at most once per second (the position doesn't change while paused, so
+    // "paused" must always be sent right away).
     const now = Date.now();
     const signature = `${track?.id ?? ""}|${isPlaying}|${volume}|${muted}|${queue.length}|${shuffle}|${loop}|${duration}`;
     const important = lastRemoteTrackRef.current !== signature;
@@ -802,10 +803,10 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
         const res = await api.searchMedia(val, 8);
         setInlineResults(res);
         if (res.length === 0) {
-          onNotify("info", "Sonuç Yok", "Oynatılacak eşleşen içerik bulunamadı.");
+          onNotify("info", tx("No Results", "Sonuç Yok"), tx("No matching content to play was found.", "Oynatılacak eşleşen içerik bulunamadı."));
         }
       } catch (err) {
-        onNotify("error", "Arama Hatası", String(err));
+        onNotify("error", tx("Search Error", "Arama Hatası"), String(err));
       } finally {
         setSearching(false);
       }
@@ -830,7 +831,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                 type="text"
                 value={playerInput}
                 onChange={(e) => setPlayerInput(e.target.value)}
-                placeholder="Oynatıcıya video, müzik veya oynatma listesi linki yapıştır ya da ara..."
+                placeholder={tx("Search, or paste a video, music or playlist link to play...", "Oynatıcıya video, müzik veya oynatma listesi linki yapıştır ya da ara...")}
                 className="tk-input w-full h-10 pl-10 pr-4 rounded-xl text-sm"
               />
             </div>
@@ -845,7 +846,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                   }`}
                 >
                   <Headphones className="w-3.5 h-3.5" />
-                  <span>Ses</span>
+                  <span>{tx("Audio", "Ses")}</span>
                 </button>
                 <button
                   type="button"
@@ -860,13 +861,13 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                 <button
                   type="button"
                   onClick={() => setPlayerMode("browser")}
-                  title="Doğrudan TKPlay'in reklamsız gömülü tarayıcısında aç"
+                  title={tx("Open in TKPlay's ad-free browser", "Doğrudan TKPlay'in reklamsız gömülü tarayıcısında aç")}
                   className={`px-3 h-8 rounded-lg font-medium flex items-center gap-1 cursor-pointer ${
                     playerMode === "browser" ? "tk-chip-active" : "text-slate-400 hover:text-white"
                   }`}
                 >
                   <Compass className="w-3.5 h-3.5" />
-                  <span>Tarayıcı</span>
+                  <span>{tx("Browser", "Tarayıcı")}</span>
                 </button>
               </div>
 
@@ -883,7 +884,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                   <Play className="w-3.5 h-3.5 fill-current" />
                 )}
                 <span>
-                  {playerMode === "browser" ? "Tarayıcıda Aç" : isUrlInInput ? "Oynat" : "Ara"}
+                  {playerMode === "browser" ? tx("Open in Browser", "Tarayıcıda Aç") : isUrlInInput ? tx("Play", "Oynat") : tx("Search", "Ara")}
                 </span>
               </button>
 
@@ -891,11 +892,11 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                 <button
                   type="button"
                   onClick={() => openInBrowserClean(playerInput.trim())}
-                  title="Beklemeden doğrudan gömülü tarayıcıda aç"
+                  title={tx("Open in the built-in browser right away", "Beklemeden doğrudan gömülü tarayıcıda aç")}
                   className="tk-btn-ghost h-10 px-3 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Compass className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Tarayıcıda Aç</span>
+                  <span>{tx("Open in Browser", "Tarayıcıda Aç")}</span>
                 </button>
               )}
 
@@ -909,11 +910,11 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                       true
                     )
                   }
-                  title="Oynatma listesini indirmeden uygulamaya kaydet ve dinle"
+                  title={tx("Save the playlist to the app and listen without downloading", "Oynatma listesini indirmeden uygulamaya kaydet ve dinle")}
                   className="tk-btn-accent h-10 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Bookmark className="w-3.5 h-3.5" />
-                  <span>Listeyi Kaydet</span>
+                  <span>{tx("Save Playlist", "Listeyi Kaydet")}</span>
                 </button>
               )}
             </div>
@@ -923,7 +924,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
           {onlinePlaylists.length > 0 && (
             <div className="pt-2 border-t border-white/[0.07] space-y-2">
               <p className="text-[11px] font-semibold text-slate-400">
-                Kayıtlı Online Oynatma Listelerin (İndirmeden Dinle)
+                {tx("Your Saved Online Playlists (Listen Without Downloading)", "Kayıtlı Online Oynatma Listelerin (İndirmeden Dinle)")}
               </p>
               <div className="flex flex-wrap gap-2">
                 {onlinePlaylists.map((pl) => (
@@ -998,7 +999,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                       e.stopPropagation();
                       openInBrowserClean(res.url);
                     }}
-                    title="Doğrudan Tarayıcıda Aç"
+                    title={tx("Open in Browser", "Doğrudan Tarayıcıda Aç")}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-white/10 shrink-0 cursor-pointer"
                   >
                     <Compass className="w-3.5 h-3.5" />
@@ -1015,9 +1016,9 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
               <MagicCircleRing size={112} className="magic-spin absolute inset-0" />
               <Play className="w-10 h-10 text-cyan-300 fill-current ml-1" />
             </div>
-            <h2 className="text-xl font-bold text-white">TKPlay Video & Müzik Oynatıcı</h2>
+            <h2 className="text-xl font-bold text-white">{tx("TKPlay Video & Music Player", "TKPlay Video & Müzik Oynatıcı")}</h2>
             <p className="text-sm text-slate-400 max-w-md mx-auto">
-              Yukarıdaki oynatıcı çubuğuna video/oynatma listesi linki yapıştırabilir veya Kütüphanendeki indirilen medyaları buradan oynatabilirsin.
+              {tx("Paste a video or playlist link in the bar above, or play your downloads from the Library.", "Yukarıdaki oynatıcı çubuğuna video/oynatma listesi linki yapıştırabilir veya Kütüphanendeki indirilen medyaları buradan oynatabilirsin.")}
             </p>
           </div>
         ) : (
@@ -1044,7 +1045,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                     onCanPlayThrough={() => setBuffering(false)}
                     onWaiting={() => {
                       setBuffering(true);
-                      // Ayrı ses kanalı görüntüden önde gitmesin; görüntü akınca kaldığı yerden sürer.
+                      // The separate sound channel must not run ahead of the picture; it continues when the picture flows again.
                       syncedAudioRef.current?.pause();
                     }}
                     onPlaying={() => {
@@ -1061,10 +1062,10 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                       if (track?.proxyUrl) {
                         onNotify(
                           "error",
-                          "Parça Çalınamadı",
+                          tx("Couldn't Play Track", "Parça Çalınamadı"),
                           track.source === "local"
-                            ? `"${track.title}" bulunamadı ya da biçimi oynatıcıda desteklenmiyor.`
-                            : `"${track.title}" akışı açılamadı. Parçayı yeniden seçmeyi dene.`
+                            ? tx(`"${track.title}" wasn't found or the player doesn't support its format.`, `"${track.title}" bulunamadı ya da biçimi oynatıcıda desteklenmiyor.`)
+                            : tx(`Couldn't open the stream of "${track.title}". Try choosing the track again.`, `"${track.title}" akışı açılamadı. Parçayı yeniden seçmeyi dene.`)
                         );
                       }
                     }}
@@ -1104,7 +1105,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                           </div>
                           <div className="text-center sm:text-left min-w-0 space-y-2">
                             <p className="text-[11px] font-semibold uppercase tracking-widest text-cyan-300">
-                              Şu An Çalıyor
+                              {tx("Now Playing", "Şu An Çalıyor")}
                             </p>
                             <h3 className="text-lg sm:text-xl font-bold text-white line-clamp-2 drop-shadow">
                               {track.title}
@@ -1162,8 +1163,8 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                       <Loader2 className="w-9 h-9 text-cyan-400 animate-spin" />
                       <span className="text-xs font-medium text-cyan-200">
                         {loadingStream
-                          ? "Ciel akış bağlantısını hazırlıyor..."
-                          : "Tamponlanıyor..."}
+                          ? tx("Ciel is preparing the stream...", "Ciel akış bağlantısını hazırlıyor...")
+                          : tx("Buffering...", "Tamponlanıyor...")}
                       </span>
                       {track?.sourceUrl && (
                         <button
@@ -1172,7 +1173,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                           className="pointer-events-auto tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                         >
                           <Compass className="w-3.5 h-3.5 text-cyan-300" />
-                          <span>Tarayıcıda Reklamsız Aç</span>
+                          <span>{tx("Open Ad-Free in Browser", "Tarayıcıda Reklamsız Aç")}</span>
                         </button>
                       )}
                     </div>
@@ -1182,19 +1183,19 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                     <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none z-10">
                       <span className="px-3 py-1 rounded-full bg-slate-950/80 border border-cyan-400/35 text-[11px] font-semibold text-cyan-200 flex items-center gap-1.5">
                         <Sparkles className="w-3 h-3 text-amber-300" />
-                        {track.source === "online" ? "Çevrimiçi Akış" : "Çevrimdışı Arşiv"} ·{" "}
+                        {track.source === "online" ? tx("Online Stream", "Çevrimiçi Akış") : tx("Offline Library", "Çevrimdışı Arşiv")} ·{" "}
                         {track.qualityLabel}
-                        {activeOutputLabel ? ` · Çıkış: ${activeOutputLabel}` : ""}
+                        {activeOutputLabel ? tx(` · Output: ${activeOutputLabel}`, ` · Çıkış: ${activeOutputLabel}`) : ""}
                       </span>
                       {track.source === "online" && track.sourceUrl && (
                         <button
                           type="button"
                           onClick={() => openInBrowserClean(track.sourceUrl)}
-                          title="Doğrudan TKPlay tarayıcısında aç"
+                          title={tx("Open in the TKPlay browser", "Doğrudan TKPlay tarayıcısında aç")}
                           className="pointer-events-auto px-2.5 py-1 rounded-full bg-slate-950/85 border border-white/15 hover:border-cyan-400/50 text-[11px] font-medium text-cyan-200 flex items-center gap-1 cursor-pointer transition-colors"
                         >
                           <Compass className="w-3 h-3" />
-                          <span>Tarayıcıda Aç</span>
+                          <span>{tx("Open in Browser", "Tarayıcıda Aç")}</span>
                         </button>
                       )}
                     </div>
@@ -1238,7 +1239,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <button
                           type="button"
                           onClick={onToggleShuffle}
-                          title="Karıştır"
+                          title={tx("Shuffle", "Karıştır")}
                           aria-pressed={shuffle}
                           className={`p-2 rounded-xl cursor-pointer transition-colors ${
                             shuffle ? "bg-cyan-500/25 text-cyan-300" : "text-slate-400 hover:text-white"
@@ -1249,7 +1250,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <button
                           type="button"
                           onClick={onPrev}
-                          title="Önceki"
+                          title={tx("Previous", "Önceki")}
                           className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/70 cursor-pointer"
                         >
                           <SkipBack className="w-4 h-4" />
@@ -1257,7 +1258,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSeek(currentTime - 10)}
-                          title="-10 sn"
+                          title={tx("-10 s", "-10 sn")}
                           className="p-2 rounded-xl text-slate-300 hover:text-cyan-200 hover:bg-slate-800/70 cursor-pointer"
                         >
                           <RotateCcw className="w-4 h-4" />
@@ -1276,7 +1277,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSeek(currentTime + 10)}
-                          title="+10 sn"
+                          title={tx("+10 s", "+10 sn")}
                           className="p-2 rounded-xl text-slate-300 hover:text-cyan-200 hover:bg-slate-800/70 cursor-pointer"
                         >
                           <RotateCw className="w-4 h-4" />
@@ -1284,7 +1285,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <button
                           type="button"
                           onClick={onNext}
-                          title="Sonraki"
+                          title={tx("Next", "Sonraki")}
                           className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/70 cursor-pointer"
                         >
                           <SkipForward className="w-4 h-4" />
@@ -1292,7 +1293,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <button
                           type="button"
                           onClick={() => setLoop((l) => !l)}
-                          title="Tekrarla"
+                          title={tx("Repeat", "Tekrarla")}
                           className={`p-2 rounded-xl cursor-pointer transition-colors ${
                             loop ? "bg-amber-400/20 text-amber-300" : "text-slate-400 hover:text-white"
                           }`}
@@ -1331,7 +1332,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                         <select
                           value={playbackRate}
                           onChange={(e) => setPlaybackRate(Number(e.target.value))}
-                          title="Oynatma Hızı"
+                          title={tx("Playback Speed", "Oynatma Hızı")}
                           className="h-8 px-2 rounded-lg bg-slate-900 border border-cyan-500/25 text-xs text-cyan-200 outline-none cursor-pointer"
                         >
                           {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => (
@@ -1354,11 +1355,11 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                                 const h = Number(e.target.value);
                                 if (h > 0) onChangeOnlineQuality(h);
                               }}
-                              title="Video Çözünürlüğü Seç"
+                              title={tx("Choose Video Resolution", "Video Çözünürlüğü Seç")}
                               className="h-8 px-2 rounded-lg bg-slate-900 border border-amber-400/35 text-xs text-amber-200 outline-none cursor-pointer"
                             >
                               {track.mediaType === "audio" && (
-                                <option value="">Video Kalitesi...</option>
+                                <option value="">{tx("Video Quality...", "Video Kalitesi...")}</option>
                               )}
                               {track.availableQualities.map((q) => (
                                 <option key={q.height} value={q.height}>
@@ -1381,7 +1382,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                               }
                             }
                           }}
-                          title="Şarkı Sözleri / Altyazı Göster"
+                          title={tx("Show Lyrics / Subtitles", "Şarkı Sözleri / Altyazı Göster")}
                           className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1 cursor-pointer transition-colors ${
                             showCaptions
                               ? "bg-amber-400/20 border-amber-400/45 text-amber-200"
@@ -1389,13 +1390,13 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                           }`}
                         >
                           <Subtitles className="w-3.5 h-3.5" />
-                          <span>Sözler</span>
+                          <span>{tx("Lyrics", "Sözler")}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => setShowSidePanel((v) => !v)}
-                          title={showSidePanel ? "Sağ Sıra Panelini Küçült" : "Sağ Sıra & Sözler Panelini Aç"}
+                          title={showSidePanel ? tx("Hide the Queue Panel", "Sağ Sıra Panelini Küçült") : tx("Show the Queue & Lyrics Panel", "Sağ Sıra & Sözler Panelini Aç")}
                           className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1 cursor-pointer transition-colors ${
                             showSidePanel
                               ? "bg-cyan-500/20 border-cyan-400/45 text-cyan-200"
@@ -1407,7 +1408,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                           ) : (
                             <PanelRightOpen className="w-3.5 h-3.5" />
                           )}
-                          <span>Sıra ({queue.length})</span>
+                          <span>{tx("Queue (", "Sıra (")}{queue.length})</span>
                         </button>
 
                         {track.source === "online" && (
@@ -1418,20 +1419,20 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                             }
                             title={
                               track.mediaType === "video"
-                                ? "Sadece Ses moduna geç"
-                                : "Videoya geç (en düşük kalitede hızlı açılır)"
+                                ? tx("Switch to audio only", "Sadece Ses moduna geç")
+                                : tx("Switch to video (starts fast in the lowest quality)", "Videoya geç (en düşük kalitede hızlı açılır)")
                             }
                             className="h-8 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-xs text-cyan-200 flex items-center gap-1 cursor-pointer"
                           >
                             {track.mediaType === "video" ? (
                               <>
                                 <Headphones className="w-3.5 h-3.5" />
-                                <span>Sese Geç</span>
+                                <span>{tx("Audio Only", "Sese Geç")}</span>
                               </>
                             ) : (
                               <>
                                 <Film className="w-3.5 h-3.5" />
-                                <span>Videoya Geç</span>
+                                <span>{tx("Show Video", "Videoya Geç")}</span>
                               </>
                             )}
                           </button>
@@ -1442,7 +1443,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                             <button
                               type="button"
                               onClick={handlePiP}
-                              title="Resim İçinde Resim (PiP)"
+                              title={tx("Picture in Picture (PiP)", "Resim İçinde Resim (PiP)")}
                               className="p-1.5 rounded-lg bg-slate-900 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-200 cursor-pointer"
                             >
                               <PictureInPicture2 className="w-4 h-4" />
@@ -1450,7 +1451,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                             <button
                               type="button"
                               onClick={handleFullscreen}
-                              title="Tam Ekran (F)"
+                              title={tx("Full Screen (F)", "Tam Ekran (F)")}
                               className="p-1.5 rounded-lg bg-slate-900 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-200 cursor-pointer"
                             >
                               <Maximize2 className="w-4 h-4" />
@@ -1470,7 +1471,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                     <p className="text-xs text-cyan-300 mt-0.5">{track.uploader}</p>
                   </div>
                   <span className="text-[11px] text-slate-400">
-                    Kısayollar: Boşluk (Oynat/Duraklat) · ←/→ (±5sn) · F (Tam Ekran)
+                    {tx("Shortcuts: Space (Play/Pause) · ←/→ (±5s) · F (Full Screen)", "Kısayollar: Boşluk (Oynat/Duraklat) · ←/→ (±5sn) · F (Tam Ekran)")}
                   </span>
                 </div>
               )}
@@ -1490,7 +1491,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                   }`}
                 >
                   <ListVideo className="w-3.5 h-3.5" />
-                  <span>Sıra ({queue.length})</span>
+                  <span>{tx("Queue (", "Sıra (")}{queue.length})</span>
                 </button>
                 <button
                   type="button"
@@ -1507,12 +1508,12 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                   }`}
                 >
                   <Subtitles className="w-3.5 h-3.5" />
-                  <span>Sözler / Altyazı</span>
+                  <span>{tx("Lyrics / Subtitles", "Sözler / Altyazı")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowSidePanel(false)}
-                  title="Sağ Paneli Küçült"
+                  title={tx("Hide Right Panel", "Sağ Paneli Küçült")}
                   className="h-8 w-8 rounded-xl bg-white/[0.03] hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   <PanelRightClose className="w-3.5 h-3.5" />
@@ -1534,14 +1535,14 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                             onSelectTrack(filteredQueue[0]);
                           }
                         }}
-                        placeholder="Listede şarkı ara..."
+                        placeholder={tx("Search songs in the list...", "Listede şarkı ara...")}
                         className="w-full h-8 pl-8 pr-8 rounded-xl bg-slate-950/60 border border-cyan-500/20 text-xs text-slate-200 placeholder:text-slate-500 outline-none focus:border-cyan-400/50"
                       />
                       {queueSearch && (
                         <button
                           type="button"
                           onClick={() => setQueueSearch("")}
-                          title="Aramayı temizle"
+                          title={tx("Clear search", "Aramayı temizle")}
                           className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1551,18 +1552,18 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                   )}
                   {queueSearch.trim() && (
                     <p className="text-[11px] text-slate-500 shrink-0">
-                      {filteredQueue.length} / {queue.length} parça · seçtiğin parçadan sonra liste kaldığı yerden devam eder
+                      {filteredQueue.length} / {queue.length}{tx(" tracks · the list goes on from the track you pick", " parça · seçtiğin parçadan sonra liste kaldığı yerden devam eder")}
                     </p>
                   )}
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                   {queue.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-8">
-                      Oynatıcıya bir oynatma listesi linki yapıştırdığında veya Kütüphaneden parça seçtiğinde sıra burada görünür.
+                      {tx("When you paste a playlist link or pick a track from the Library, the queue shows up here.", "Oynatıcıya bir oynatma listesi linki yapıştırdığında veya Kütüphaneden parça seçtiğinde sıra burada görünür.")}
                     </p>
                   ) : (
                     filteredQueue.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-8">
-                      "{queueSearch}" ile eşleşen parça yok.
+                      "{queueSearch}{tx("\" matches no tracks.", "\" ile eşleşen parça yok.")}
                     </p>
                   ) : (
                     <GrowingList items={filteredQueue}>
@@ -1628,17 +1629,17 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                       type="text"
                       value={customLyricsQuery}
                       onChange={(e) => setCustomLyricsQuery(e.target.value)}
-                      placeholder="İnternetten söz ara (boş = otomatik)..."
+                      placeholder={tx("Search lyrics online (empty = automatic)...", "İnternetten söz ara (boş = otomatik)...")}
                       className="tk-input flex-1 h-8 px-2.5 rounded-lg text-xs"
                     />
                     <button
                       type="submit"
                       disabled={!track || lyricsLoading}
-                      title="İnternetten Senkron Söz / Altyazı Al"
+                      title={tx("Get Synced Lyrics / Subtitles from the Internet", "İnternetten Senkron Söz / Altyazı Al")}
                       className="tk-btn-primary h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${lyricsLoading ? "animate-spin" : ""}`} />
-                      <span>İnternetten Al</span>
+                      <span>{tx("Get Online", "İnternetten Al")}</span>
                     </button>
                   </form>
 
@@ -1647,10 +1648,10 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
                       <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-cyan-200 font-medium">
                         {lyrics.source === "local"
-                          ? "Yerel Dosya"
+                          ? tx("Local File", "Yerel Dosya")
                           : lyrics.source === "lrclib"
-                            ? "İnternet (LRCLIB)"
-                            : "YouTube Altyazı"}{" "}
+                            ? tx("Internet (LRCLIB)", "İnternet (LRCLIB)")
+                            : tx("YouTube Subtitles", "YouTube Altyazı")}{" "}
                         · {lyrics.language}
                       </span>
 
@@ -1661,7 +1662,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                           className="tk-btn-accent h-6 px-2 rounded-md text-[11px] flex items-center gap-1 cursor-pointer"
                         >
                           <Save className="w-3 h-3" />
-                          <span>Müziğin Yanına Kaydet (.lrc)</span>
+                          <span>{tx("Save Next to the Music (.lrc)", "Müziğin Yanına Kaydet (.lrc)")}</span>
                         </button>
                       )}
                     </div>
@@ -1672,7 +1673,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                     {lyricsLoading ? (
                       <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
                         <Loader2 className="w-5 h-5 animate-spin text-cyan-400" />
-                        <p className="text-xs">İnternetten altyazı / sözler çekiliyor...</p>
+                        <p className="text-xs">{tx("Getting subtitles / lyrics from the internet...", "İnternetten altyazı / sözler çekiliyor...")}</p>
                       </div>
                     ) : lyrics && lyrics.cues.length > 0 ? (
                       lyrics.cues.map((cue, idx) => {
@@ -1704,7 +1705,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                       <div className="py-10 text-center space-y-2 px-3">
                         <Subtitles className="w-7 h-7 text-slate-600 mx-auto" />
                         <p className="text-xs text-slate-400">
-                          {lyricsError || "Bu şarkı için henüz altyazı yüklenmedi."}
+                          {lyricsError || tx("No subtitles loaded for this song yet.", "Bu şarkı için henüz altyazı yüklenmedi.")}
                         </p>
                       </div>
                     )}
@@ -1797,7 +1798,7 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                 onClick={onOpenFullPlayer}
                 className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs cursor-pointer ml-1"
               >
-                Aç
+                {tx("Open", "Aç")}
               </button>
             </div>
           </div>

@@ -1,9 +1,9 @@
 {
   "name": "tkplay",
   "private": true,
-  "version": "1.8.17",
+  "version": "1.8.18",
   "type": "module",
-  "description": "TKPlay — Ciel temalı, Rust motorlu medya indirici, klasör & online liste oynatıcı",
+  "description": "TKPlay: a music and video player, downloader and built-in browser for Windows",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

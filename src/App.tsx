@@ -56,6 +56,7 @@ import { CopyrightView } from "./components/CopyrightView";
 import { StudioView } from "./components/StudioView";
 import { SongRecognizerView } from "./components/SongRecognizerView";
 import { MediaTheater, loadPlayerPrefs } from "./components/MediaTheater";
+import { percent, tx } from "./i18n";
 
 const DEFAULT_SETTINGS: AppSettings = {
   downloadDir: "",
@@ -83,6 +84,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   uiRadius: "balanced",
   uiDensity: "normal",
   showPlayerThumbnail: true,
+  language: "auto",
   closeToTray: true,
   minimizeToTray: false,
   remoteEnabled: false,
@@ -94,7 +96,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   audioOutputLabel: "",
 };
 
-// Akış çözülünce parça kimliği değişebildiği için sıra eşleştirmesi kaynağa göre yapılır.
+// The track id can change once the stream is resolved, so the queue is matched by source.
 const trackKey = (t: PlayerTrack) => t.filePath || t.sourceUrl || t.id;
 
 let mediaBase: Promise<string> | null = null;
@@ -111,17 +113,17 @@ const makeLocalCoverUrl = (filePath: string, base: string, fast: boolean) =>
   `${base}/cover?path=${encodeURIComponent(filePath)}${fast ? "&fast=1" : ""}`;
 
 const PAGE_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
-  browser: { title: "Tarayıcı", subtitle: "Google arama, hızlı siteler, reklamsız & gizli sekmeli tarayıcı" },
-  discover: { title: "İndirici", subtitle: "Müzik, video, özel oran & YouTube altyazı" },
-  downloads: { title: "İndirme Kuyruğu", subtitle: "Durdur, çoklu sil ve eşzamanlı hızı yönet" },
-  recognizer: { title: "Müzik Bul", subtitle: "Mikrofondan, bilgisayarda çalan sesten veya dosyadan şarkıyı saniyeler içinde tanı" },
-  copyright: { title: "Telif Kontrolü", subtitle: "Dosyadaki veya bağlantıdaki müziği tanı, videoda kullanmanın telif riskini öğren" },
-  studio: { title: "Ses Stüdyosu", subtitle: "Kaydındaki gürültüyü temizle, sesi değiştir, ekolayzerle ayarla" },
-  online_playlists: { title: "Online Listeler", subtitle: "Kayıtlı çevrimiçi oynatma listelerini indirmeden dinle" },
-  folders: { title: "Müzik & Klasörler", subtitle: "Tüm şarkılar, bağlı klasörler ve karma özel oynatma listelerin" },
-  player: { title: "Oynatıcı", subtitle: "İndirmeden veya yerelden kesintisiz müzik ve video" },
-  library: { title: "Kütüphane", subtitle: "İndirilen medyalar ve favoriler" },
-  settings: { title: "Ayarlar & Temalar", subtitle: "56 tema, Tensura arka planı ve Ciel motoru" },
+  browser: { title: tx("Browser", "Tarayıcı"), subtitle: tx("Web search, quick sites, an ad-free browser with private tabs", "Google arama, hızlı siteler, reklamsız & gizli sekmeli tarayıcı") },
+  discover: { title: tx("Downloader", "İndirici"), subtitle: tx("Music, video, custom aspect ratio & YouTube subtitles", "Müzik, video, özel oran & YouTube altyazı") },
+  downloads: { title: tx("Download Queue", "İndirme Kuyruğu"), subtitle: tx("Pause, remove several at once and set how many run together", "Durdur, çoklu sil ve eşzamanlı hızı yönet") },
+  recognizer: { title: tx("Music Finder", "Müzik Bul"), subtitle: tx("Recognize a song in seconds from the microphone, your PC's sound or a file", "Mikrofondan, bilgisayarda çalan sesten veya dosyadan şarkıyı saniyeler içinde tanı") },
+  copyright: { title: tx("Copyright Check", "Telif Kontrolü"), subtitle: tx("Recognize the music in a file or link and see how risky it is to use in a video", "Dosyadaki veya bağlantıdaki müziği tanı, videoda kullanmanın telif riskini öğren") },
+  studio: { title: tx("Sound Studio", "Ses Stüdyosu"), subtitle: tx("Clean the noise in your recording, change the voice, tune it with the equalizer", "Kaydındaki gürültüyü temizle, sesi değiştir, ekolayzerle ayarla") },
+  online_playlists: { title: tx("Online Playlists", "Online Listeler"), subtitle: tx("Listen to your saved online playlists without downloading", "Kayıtlı çevrimiçi oynatma listelerini indirmeden dinle") },
+  folders: { title: tx("Music & Folders", "Müzik & Klasörler"), subtitle: tx("All your songs, linked folders and your own mixed playlists", "Tüm şarkılar, bağlı klasörler ve karma özel oynatma listelerin") },
+  player: { title: tx("Player", "Oynatıcı"), subtitle: tx("Music and video, streamed or from your PC", "İndirmeden veya yerelden kesintisiz müzik ve video") },
+  library: { title: tx("Library", "Kütüphane"), subtitle: tx("Downloaded media and favorites", "İndirilen medyalar ve favoriler") },
+  settings: { title: tx("Settings & Themes", "Ayarlar & Temalar"), subtitle: tx("56 themes, the Tensura background and the Ciel engine", "56 tema, Tensura arka planı ve Ciel motoru") },
 };
 
 export function App() {
@@ -158,7 +160,7 @@ export function App() {
   const shuffleRef = useRef(shuffle);
   const originalOrderRef = useRef<string[]>([]);
 
-  // Yalnızca en son seçilen parça açılır: geç biten eski istek yeni seçimin üzerine yazamaz.
+  // Only the last chosen track opens: an old request that finishes late can't overwrite the new choice.
   const playSeqRef = useRef(0);
   const beginPlay = useCallback((loading: boolean) => {
     setLoadingStream(loading);
@@ -294,9 +296,9 @@ export function App() {
           const exists = prev.some((t) => t.id === task.id);
           return exists ? prev : [...prev, task];
         });
-        notify("info", "Sıraya Alındı", `"${req.title}" (${req.qualityLabel}) kuyruğa eklendi.`);
+        notify("info", tx("Added to Queue", "Sıraya Alındı"), tx(`"${req.title}" (${req.qualityLabel}) was added to the queue.`, `"${req.title}" (${req.qualityLabel}) kuyruğa eklendi.`));
       } catch (err) {
-        notify("error", "İndirme Hatası", String(err));
+        notify("error", tx("Download Error", "İndirme Hatası"), String(err));
       }
     },
     [notify]
@@ -325,13 +327,13 @@ export function App() {
         };
         setCurrentTrack(track);
         setQueue((prev) => {
-          // Parça zaten sıradaysa yerinde güncelle; başa taşımak "Sonraki" sırasını bozar.
+          // If the track is already in the queue, update it in place; moving it to the start would break the "Next" order.
           const at = prev.findIndex((q) => q.sourceUrl === track.sourceUrl);
           if (at >= 0) return prev.map((q, i) => (i === at ? track : q));
           return [track, ...prev].slice(0, 30);
         });
       } catch (err) {
-        if (seq === playSeqRef.current) notify("error", "Akış Açılamadı", String(err));
+        if (seq === playSeqRef.current) notify("error", tx("Couldn't Open Stream", "Akış Açılamadı"), String(err));
       } finally {
         if (seq === playSeqRef.current) setLoadingStream(false);
       }
@@ -351,7 +353,7 @@ export function App() {
         }
         if (saveToDb) {
           await api.saveOnlinePlaylist(
-            info.title || "Online Liste",
+            info.title || tx("Online Playlist", "Online Liste"),
             url,
             info.thumbnail || info.entries[0]?.thumbnail,
             info.entries.length
@@ -389,16 +391,16 @@ export function App() {
           source: "online",
           sourceUrl: e.url,
           proxyUrl: "",
-          qualityLabel: mode === "audio" ? "Ses Akışı" : "Otomatik",
+          qualityLabel: mode === "audio" ? tx("Audio Stream", "Ses Akışı") : tx("Auto", "Otomatik"),
         }));
         loadQueue([firstTrack, ...restTracks], firstTrack);
         notify(
           "success",
-          saveToDb ? "Liste Kaydedildi" : "Liste Hazır",
-          `${info.entries.length} parça oynatıcı sırasına alındı.`
+          saveToDb ? tx("Playlist Saved", "Liste Kaydedildi") : tx("Playlist Ready", "Liste Hazır"),
+          tx(`${info.entries.length} tracks added to the player queue.`, `${info.entries.length} parça oynatıcı sırasına alındı.`)
         );
       } catch (err) {
-        if (seq === playSeqRef.current) notify("error", "Liste Yüklenemedi", String(err));
+        if (seq === playSeqRef.current) notify("error", tx("Couldn't Load Playlist", "Liste Yüklenemedi"), String(err));
       } finally {
         if (seq === playSeqRef.current) setLoadingStream(false);
       }
@@ -415,20 +417,20 @@ export function App() {
         const videoExts = new Set(["mp4", "mkv", "webm", "mov", "m4v", "avi"]);
         const mapped: PlayerTrack[] = valid.map((filePath, idx) => {
           const parts = filePath.split(/[/\\]/);
-          const fname = parts[parts.length - 1] || "Medya";
+          const fname = parts[parts.length - 1] || tx("Media", "Medya");
           const dot = fname.lastIndexOf(".");
           const ext = dot > 0 ? fname.slice(dot + 1).toLowerCase() : "";
           return {
             id: `ext-${Date.now()}-${idx}`,
             title: dot > 0 ? fname.slice(0, dot) : fname,
-            uploader: "Yerel Dosya",
+            uploader: tx("Local File", "Yerel Dosya"),
             thumbnail: makeLocalCoverUrl(filePath, base, idx !== 0),
             mediaType: videoExts.has(ext) ? "video" : "audio",
             source: "local",
             sourceUrl: "",
             filePath,
             proxyUrl: makeLocalMediaUrl(filePath, base),
-            qualityLabel: `${ext ? ext.toUpperCase() : "MEDYA"} · Yerel`,
+            qualityLabel: tx(`${ext ? ext.toUpperCase() : "MEDIA"} · Local`, `${ext ? ext.toUpperCase() : "MEDYA"} · Yerel`),
           };
         });
         beginPlay(false);
@@ -436,7 +438,7 @@ export function App() {
         setSidebarCollapsed(true);
         switchSection("player");
       } catch (err) {
-        notify("error", "Dosya Açılamadı", String(err));
+        notify("error", tx("Couldn't Open File", "Dosya Açılamadı"), String(err));
       }
     },
     [notify, switchSection]
@@ -454,20 +456,20 @@ export function App() {
         const mapped: PlayerTrack[] = tracks.map((t, idx) => ({
           id: t.id,
           title: t.title,
-          uploader: t.folderName || "Yerel Klasör",
+          uploader: t.folderName || tx("Local Folder", "Yerel Klasör"),
           thumbnail: makeLocalCoverUrl(t.filePath, base, idx !== startIndex),
           mediaType: t.mediaType,
           source: "local",
           sourceUrl: "",
           filePath: t.filePath,
           proxyUrl: makeLocalMediaUrl(t.filePath, base),
-          qualityLabel: `${t.ext} · Yerel`,
+          qualityLabel: tx(`${t.ext} · Local`, `${t.ext} · Yerel`),
         }));
         beginPlay(false);
         loadQueue(mapped, mapped[startIndex] || mapped[0]);
         switchSection("player");
       } catch (err) {
-        notify("error", "Oynatma Hatası", String(err));
+        notify("error", tx("Playback Error", "Oynatma Hatası"), String(err));
       }
     },
     [notify]
@@ -485,7 +487,7 @@ export function App() {
         setBrowserState(snap);
         switchSection("browser");
       } catch (err) {
-        notify("error", "Tarayıcı Hatası", String(err));
+        notify("error", tx("Browser Error", "Tarayıcı Hatası"), String(err));
       }
     },
     [notify, switchSection]
@@ -502,11 +504,11 @@ export function App() {
   const handleSaveOnlinePlaylistUrl = useCallback(
     async (url: string) => {
       try {
-        notify("info", "Ciel", "Oynatma listesi analiz edilip kaydediliyor...");
+        notify("info", "Ciel", tx("Reading the playlist and saving it...", "Oynatma listesi analiz edilip kaydediliyor..."));
         const info = await api.inspectUrl(url, true);
         const count = info.entries?.length || 1;
         await api.saveOnlinePlaylist(
-          info.title || "Online Oynatma Listesi",
+          info.title || tx("Online Playlist", "Online Oynatma Listesi"),
           url,
           info.thumbnail || info.entries?.[0]?.thumbnail,
           count
@@ -514,11 +516,11 @@ export function App() {
         await refreshOnlinePlaylists();
         notify(
           "success",
-          "Liste Kaydedildi",
-          `"${info.title || "Online Liste"}" (${count} parça) Online Listeler'e eklendi.`
+          tx("Playlist Saved", "Liste Kaydedildi"),
+          tx(`"${info.title || "Online Playlist"}" (${count} tracks) was added to Online Playlists.`, `"${info.title || "Online Liste"}" (${count} parça) Online Listeler'e eklendi.`)
         );
       } catch (err) {
-        notify("error", "Liste Kaydedilemedi", String(err));
+        notify("error", tx("Couldn't Save Playlist", "Liste Kaydedilemedi"), String(err));
       }
     },
     [notify, refreshOnlinePlaylists]
@@ -573,12 +575,12 @@ export function App() {
                 source: "online",
                 sourceUrl: e.url,
                 proxyUrl: "",
-                qualityLabel: mode === "audio" ? "Ses Akışı" : "Otomatik",
+                qualityLabel: mode === "audio" ? tx("Audio Stream", "Ses Akışı") : tx("Auto", "Otomatik"),
               }
         );
         loadQueue(mapped, mapped[idx] || mapped[0]);
       } catch (err) {
-        if (seq === playSeqRef.current) notify("error", "Oynatma Hatası", String(err));
+        if (seq === playSeqRef.current) notify("error", tx("Playback Error", "Oynatma Hatası"), String(err));
       } finally {
         if (seq === playSeqRef.current) setLoadingStream(false);
       }
@@ -589,7 +591,7 @@ export function App() {
   const quickAudioFromUrl = useCallback(
     async (url: string) => {
       try {
-        notify("info", "Ciel", "Hızlı MP3 indirmesi hazırlanıyor...");
+        notify("info", "Ciel", tx("Preparing the quick MP3 download...", "Hızlı MP3 indirmesi hazırlanıyor..."));
         const info = await api.inspectUrl(url, false);
         await handleStartDownload({
           url: info.url,
@@ -607,7 +609,7 @@ export function App() {
           outputDir: settings.downloadDir,
         });
       } catch (err) {
-        notify("error", "Hızlı MP3 Hatası", String(err));
+        notify("error", tx("Quick MP3 Error", "Hızlı MP3 Hatası"), String(err));
       }
     },
     [
@@ -661,7 +663,7 @@ export function App() {
       }
     };
 
-    // Her parça kendi başına yüklenir: yavaş motor sorgusu ya da tek bir hata diğerlerini bekletmez.
+    // Each part loads by itself: a slow engine check or a single error doesn't hold up the others.
     const loadInitialData = async () => {
       const load = <T,>(request: Promise<T>, apply: (value: T) => void) =>
         request
@@ -700,14 +702,14 @@ export function App() {
           if (updated.status === "completed") {
             handlersRef.current.notify(
               "success",
-              "İndirildi",
-              `"${updated.title}" kütüphaneye eklendi.`
+              tx("Downloaded", "İndirildi"),
+              tx(`"${updated.title}" was added to your library.`, `"${updated.title}" kütüphaneye eklendi.`)
             );
           } else if (updated.status === "failed") {
             handlersRef.current.notify(
               "error",
-              "İndirme Başarısız",
-              updated.errorMessage || `"${updated.title}" indirilemedi.`
+              tx("Download Failed", "İndirme Başarısız"),
+              updated.errorMessage || tx(`"${updated.title}" couldn't be downloaded.`, `"${updated.title}" indirilemedi.`)
             );
           }
         }),
@@ -728,7 +730,7 @@ export function App() {
             refreshEngine();
             window.setTimeout(() => setEngineUpdate(null), 3500);
           } else if (prog.stage === "error") {
-            handlersRef.current.notify("error", "Motor İndirilemedi", prog.message);
+            handlersRef.current.notify("error", tx("Couldn't Download Engine", "Motor İndirilemedi"), prog.message);
             window.setTimeout(() => setEngineUpdate(null), 4000);
           }
         }),
@@ -756,20 +758,20 @@ export function App() {
           if (dl.status === "downloading") {
             handlersRef.current.notify(
               "info",
-              "Tarayıcı İndirmesi",
-              `"${dl.fileName}" normal dosya olarak indiriliyor...`
+              tx("Browser Download", "Tarayıcı İndirmesi"),
+              tx(`Downloading "${dl.fileName}" as a normal file...`, `"${dl.fileName}" normal dosya olarak indiriliyor...`)
             );
           } else if (dl.status === "completed") {
             handlersRef.current.notify(
               "success",
-              "Dosya İndirildi",
-              `"${dl.fileName}" klasörüne kaydedildi.`
+              tx("File Downloaded", "Dosya İndirildi"),
+              tx(`"${dl.fileName}" was saved to its folder.`, `"${dl.fileName}" klasörüne kaydedildi.`)
             );
           } else if (dl.status === "failed") {
             handlersRef.current.notify(
               "error",
-              "Dosya İndirilemedi",
-              `"${dl.fileName}" indirilemedi.`
+              tx("Couldn't Download File", "Dosya İndirilemedi"),
+              tx(`"${dl.fileName}" couldn't be downloaded.`, `"${dl.fileName}" indirilemedi.`)
             );
           }
         }),
@@ -859,7 +861,7 @@ export function App() {
       api.prefetchStream(nextOnline.sourceUrl).catch(() => {});
     }
     if (t.source === "online") {
-      // Akış bağlantılarının ömrü kısa; arka uç geçerli olanı önbellekten verir ya da yeniler.
+      // Stream links don't live long; the backend returns a valid one from the cache or renews it.
       await handleStreamMedia(t.sourceUrl, t.mediaType, undefined);
     } else {
       beginPlay(false);
@@ -904,7 +906,7 @@ export function App() {
       switchSection("player");
       api.incrementPlayCount(item.id).catch(() => {});
     } catch (err) {
-      notify("error", "Dosya Oynatılamadı", String(err));
+      notify("error", tx("Couldn't Play File", "Dosya Oynatılamadı"), String(err));
     }
   };
 
@@ -929,7 +931,7 @@ export function App() {
       loadQueue([track], track);
       switchSection("player");
     } catch (err) {
-      notify("error", "Oynatma Hatası", String(err));
+      notify("error", tx("Playback Error", "Oynatma Hatası"), String(err));
     }
   };
 
@@ -937,7 +939,7 @@ export function App() {
     try {
       await api.retryDownload(task.id);
     } catch (err) {
-      notify("error", "İndirme Hatası", String(err));
+      notify("error", tx("Download Error", "İndirme Hatası"), String(err));
     }
   };
 
@@ -953,7 +955,7 @@ export function App() {
     await refreshEngine();
   };
 
-  // Ayarlar ekranındaki her değişiklik anında görünür ve 600 ms sonra kalıcı olarak kaydedilir.
+  // Every change in the settings shows at once and is saved 600 ms later.
   const autosaveTimerRef = useRef<number | null>(null);
   const pendingSettingsRef = useRef<AppSettings | null>(null);
   const flushPendingSettings = useCallback(() => {
@@ -992,10 +994,10 @@ export function App() {
     await handleSaveSettings(next);
     notify(
       "info",
-      "Kuyruk Güncellendi",
+      tx("Queue Updated", "Kuyruk Güncellendi"),
       nextCount === 1
-        ? "Sıralı (1'er 1'er) indirme moduna geçildi."
-        : `Eşzamanlı ${nextCount} indirme ayarlandı.`
+        ? tx("Downloads now run one at a time.", "Sıralı (1'er 1'er) indirme moduna geçildi.")
+        : tx(`${nextCount} downloads now run at the same time.`, `Eşzamanlı ${nextCount} indirme ayarlandı.`)
     );
   };
 
@@ -1018,76 +1020,76 @@ export function App() {
     items: { id: NavTab; label: string; icon: React.ReactNode; badge?: number }[];
   }[] = [
     {
-      label: "TARAYICI",
+      label: tx("BROWSER", "TARAYICI"),
       items: [
         {
           id: "browser",
-          label: "Tarayıcı",
+          label: tx("Browser", "Tarayıcı"),
           icon: <Compass className="w-[18px] h-[18px]" />,
           badge: browserState.tabs.length > 0 ? browserState.tabs.length : undefined,
         },
       ],
     },
     {
-      label: "İNDİRME MERKEZİ",
+      label: tx("DOWNLOADS", "İNDİRME MERKEZİ"),
       items: [
-        { id: "discover", label: "İndirici", icon: <Download className="w-[18px] h-[18px]" /> },
+        { id: "discover", label: tx("Downloader", "İndirici"), icon: <Download className="w-[18px] h-[18px]" /> },
         {
           id: "downloads",
-          label: "İndirme Kuyruğu",
+          label: tx("Download Queue", "İndirme Kuyruğu"),
           icon: <ListOrdered className="w-[18px] h-[18px]" />,
           badge: activeDownloadCount,
         },
       ],
     },
     {
-      label: "OYNATICI & LİSTELER",
+      label: tx("PLAYER & PLAYLISTS", "OYNATICI & LİSTELER"),
       items: [
         {
           id: "recognizer",
-          label: "Müzik Bul",
+          label: tx("Music Finder", "Müzik Bul"),
           icon: <Radio className="w-[18px] h-[18px]" />,
         },
         {
           id: "copyright",
-          label: "Telif Kontrolü",
+          label: tx("Copyright Check", "Telif Kontrolü"),
           icon: <Copyright className="w-[18px] h-[18px]" />,
         },
         {
           id: "studio",
-          label: "Ses Stüdyosu",
+          label: tx("Sound Studio", "Ses Stüdyosu"),
           icon: <AudioLines className="w-[18px] h-[18px]" />,
         },
         {
           id: "online_playlists",
-          label: "Online Listeler",
+          label: tx("Online Playlists", "Online Listeler"),
           icon: <ListMusic className="w-[18px] h-[18px]" />,
           badge: onlinePlaylists.length > 0 ? onlinePlaylists.length : undefined,
         },
         {
           id: "folders",
-          label: "Müzik & Klasörler",
+          label: tx("Music & Folders", "Müzik & Klasörler"),
           icon: <FolderOpen className="w-[18px] h-[18px]" />,
         },
         {
           id: "player",
-          label: "Oynatıcı",
+          label: tx("Player", "Oynatıcı"),
           icon: <PlayCircle className="w-[18px] h-[18px]" />,
         },
         {
           id: "library",
-          label: "Kütüphane",
+          label: tx("Library", "Kütüphane"),
           icon: <Library className="w-[18px] h-[18px]" />,
           badge: library.length > 0 ? library.length : undefined,
         },
       ],
     },
     {
-      label: "SİSTEM",
+      label: tx("SYSTEM", "SİSTEM"),
       items: [
         {
           id: "settings",
-          label: "Ayarlar & Temalar",
+          label: tx("Settings & Themes", "Ayarlar & Temalar"),
           icon: <Settings className="w-[18px] h-[18px]" />,
         },
       ],
@@ -1138,7 +1140,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed(true)}
-                title="Menüyü Daralt"
+                title={tx("Collapse Menu", "Menüyü Daralt")}
                 className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 cursor-pointer"
               >
                 <PanelLeftClose className="w-4 h-4" />
@@ -1150,7 +1152,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setSidebarCollapsed(false)}
-              title="Menüyü Genişlet"
+              title={tx("Expand Menu", "Menüyü Genişlet")}
               className="w-full py-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 flex items-center justify-center cursor-pointer"
             >
               <PanelLeftOpen className="w-4 h-4" />
@@ -1224,7 +1226,7 @@ export function App() {
             setSettingsSection("engine");
             switchSection("settings");
           }}
-          title="Ciel Motor Durumu"
+          title={tx("Ciel Engine Status", "Ciel Motor Durumu")}
           className={`w-full rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] transition-colors cursor-pointer ${
             sidebarCollapsed
               ? "py-2 flex flex-col items-center gap-1.5"
@@ -1277,7 +1279,7 @@ export function App() {
                   className={`w-1.5 h-1.5 rounded-full ${globalPaused ? "bg-violet-400" : "animate-pulse"}`}
                   style={!globalPaused ? { backgroundColor: "var(--tk-primary)" } : undefined}
                 />
-                <span>{globalPaused ? `${activeDownloadCount} duraklatıldı` : `${activeDownloadCount} kuyrukta`}</span>
+                <span>{globalPaused ? tx(`${activeDownloadCount} paused`, `${activeDownloadCount} duraklatıldı`) : tx(`${activeDownloadCount} in the queue`, `${activeDownloadCount} kuyrukta`)}</span>
               </button>
             )}
 
@@ -1340,7 +1342,7 @@ export function App() {
                 <div className="min-w-0 flex-1 flex items-center gap-2.5">
                   <Sparkles className="w-4 h-4 shrink-0" style={{ color: "var(--tk-secondary)" }} />
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white">Panoda bağlantı algılandı</p>
+                    <p className="text-xs font-semibold text-white">{tx("Link found on the clipboard", "Panoda bağlantı algılandı")}</p>
                     <p className="text-[11px] font-mono text-slate-400 truncate">{clipboardUrl}</p>
                   </div>
                 </div>
@@ -1355,7 +1357,7 @@ export function App() {
                     className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>İndirici</span>
+                    <span>{tx("Downloader", "İndirici")}</span>
                   </button>
                   <button
                     type="button"
@@ -1367,7 +1369,7 @@ export function App() {
                     className="tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Oynatıcı</span>
+                    <span>{tx("Player", "Oynatıcı")}</span>
                   </button>
                   <button
                     type="button"
@@ -1431,7 +1433,7 @@ export function App() {
               onDeleteOnlinePlaylist={async (id) => {
                 await api.deleteOnlinePlaylist(id);
                 await refreshOnlinePlaylists();
-                notify("info", "Silindi", "Kayıtlı online liste kaldırıldı.");
+                notify("info", tx("Deleted", "Silindi"), tx("The saved online playlist was removed.", "Kayıtlı online liste kaldırıldı."));
               }}
               onChangeOnlineQuality={async (h) => {
                 if (!currentTrack) return;
@@ -1454,12 +1456,12 @@ export function App() {
                 onPauseAll={async () => {
                   const snap = await api.pauseAllDownloads();
                   applySnapshot(snap);
-                  notify("info", "Duraklatıldı", "Tüm indirmeler durduruldu.");
+                  notify("info", tx("Paused", "Duraklatıldı"), tx("All downloads were paused.", "Tüm indirmeler durduruldu."));
                 }}
                 onResumeAll={async () => {
                   const snap = await api.resumeAllDownloads();
                   applySnapshot(snap);
-                  notify("success", "Devam Ediyor", `İndirmeler ${snap.maxConcurrent}x olarak başlatıldı.`);
+                  notify("success", tx("Resuming", "Devam Ediyor"), tx(`Downloads started, ${snap.maxConcurrent} at a time.`, `İndirmeler ${snap.maxConcurrent}x olarak başlatıldı.`));
                 }}
                 onChangeConcurrency={handleChangeConcurrencyLive}
                 onRemoveTasks={async (ids) => {
@@ -1493,10 +1495,10 @@ export function App() {
                     if (hits.length > 0) {
                       await handleStreamMedia(hits[0].url, "audio", undefined);
                     } else {
-                      notify("info", "Bulunamadı", `"${query}" için oynatılabilir akış bulunamadı.`);
+                      notify("info", tx("Not Found", "Bulunamadı"), tx(`No playable stream was found for "${query}".`, `"${query}" için oynatılabilir akış bulunamadı.`));
                     }
                   } catch (err) {
-                    notify("error", "Oynatma Hatası", String(err));
+                    notify("error", tx("Playback Error", "Oynatma Hatası"), String(err));
                   }
                 }}
                 onSearchInBrowser={openInEmbeddedBrowser}
@@ -1506,7 +1508,7 @@ export function App() {
 
             {activeTab === "copyright" && <CopyrightView onNotify={notify} />}
 
-            {/* Sekme değişince ayarlar kaybolmasın diye hep takılı kalır. */}
+            {/* Always stays mounted, so the settings aren't lost when the tab changes. */}
             <StudioView active={activeTab === "studio"} onNotify={notify} />
 
             {activeTab === "library" && (
@@ -1565,7 +1567,7 @@ export function App() {
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-semibold text-white truncate">{engineUpdate.message}</span>
                 <span className="font-mono text-slate-300 shrink-0">
-                  %{Math.round(engineUpdate.progress)}
+                  {percent(engineUpdate.progress)}
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">

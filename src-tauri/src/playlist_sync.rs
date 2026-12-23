@@ -1,8 +1,8 @@
-//! Oynatma listesini yeniden indirirken sadece eksik parçaları bulmak için karşılaştırma.
-//! Bir parça şu durumlarda "zaten var" sayılır:
-//!   1. Kütüphanede aynı videoya ait bir kayıt var ve dosyası diskte duruyor,
-//!   2. Liste klasöründe (veya ana indirme klasöründe) aynı başlıkta bir medya dosyası var,
-//!   3. Şu an indirme kuyruğunda (bekliyor / iniyor / duraklatılmış).
+//! Compares a playlist with what is on disk, to download only the missing tracks.
+//! A track counts as "already here" when:
+//!   1. The library has a record of the same video and its file is still on disk,
+//!   2. The playlist folder (or the main download folder) has a media file with the same title,
+//!   3. It is in the download queue right now (waiting / downloading / paused).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub struct SyncEntry {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
-    /// Girdinin anahtarı (id, yoksa url) — arayüzdeki seçim anahtarıyla aynı.
+    /// The entry's key (id, otherwise url), the same as the selection key in the interface.
     pub key: String,
     /// "library" | "file" | "queued" | "missing"
     pub state: String,
@@ -32,8 +32,8 @@ pub struct SyncStatus {
 const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "opus", "ogg", "flac", "wav", "aac", "webm"];
 const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi"];
 
-/// Harf ve rakam dışındakileri atar, küçük harfe çevirir: dosya adındaki
-/// yt-dlp/Windows karakter değişimlerinden etkilenmeden başlık karşılaştırmak için.
+/// Drops everything except letters and digits and lowercases the rest, to compare titles without
+/// being affected by the characters yt-dlp/Windows change in file names.
 fn fold(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
@@ -41,13 +41,13 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// yt-dlp şablonu başlığı 140 karakterde keser (%(title).140s).
+/// The yt-dlp template cuts the title at 140 characters (%(title).140s).
 fn folded_title(title: &str) -> String {
     let cut: String = title.chars().take(140).collect();
     fold(&cut)
 }
 
-/// Bağlantıdan video kimliğini çıkarır (YouTube watch?v=, youtu.be/, shorts/ ...).
+/// Takes the video id out of a link (YouTube watch?v=, youtu.be/, shorts/ ...).
 fn video_id_from_url(url: &str) -> Option<String> {
     let u = url.trim();
     if let Some(pos) = u.find("v=") {
@@ -113,7 +113,7 @@ pub fn compare(
     let want_media = if mode == "video" { "video" } else { "audio" };
     let exts = if mode == "video" { VIDEO_EXTS } else { AUDIO_EXTS };
 
-    // Kütüphane: video kimliği / bağlantı -> dosya yolu (yalnızca diskte duranlar).
+    // Library: video id / link -> file path (only those still on disk).
     let mut lib_by_id: std::collections::HashMap<String, String> = Default::default();
     let mut lib_by_url: std::collections::HashMap<String, String> = Default::default();
     for item in library {

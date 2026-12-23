@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import type { BrowserExtension, BrowserStateSnapshot } from "../types";
+import { tx } from "../i18n";
 
 interface EmbeddedBrowserViewProps {
   active: boolean;
@@ -53,27 +54,27 @@ interface QuickSite {
 }
 
 const SEARCH_ENGINES: { id: SearchEngineId; label: string; short: string; placeholder: string }[] = [
-  { id: "google", label: "Google", short: "G", placeholder: "Google'da ara veya adres yaz (örn: google.com)..." },
-  { id: "duckduckgo", label: "DuckDuckGo", short: "DDG", placeholder: "DuckDuckGo'da gizli ara veya adres yaz..." },
-  { id: "youtube", label: "YouTube", short: "YT", placeholder: "YouTube'da video/müzik ara veya adres yaz..." },
-  { id: "bing", label: "Bing", short: "Bing", placeholder: "Bing'de ara veya adres yaz..." },
+  { id: "google", label: "Google", short: "G", placeholder: tx("Search Google or type an address (e.g. google.com)...", "Google'da ara veya adres yaz (örn: google.com)...") },
+  { id: "duckduckgo", label: "DuckDuckGo", short: "DDG", placeholder: tx("Search privately with DuckDuckGo or type an address...", "DuckDuckGo'da gizli ara veya adres yaz...") },
+  { id: "youtube", label: "YouTube", short: "YT", placeholder: tx("Search YouTube for videos/music or type an address...", "YouTube'da video/müzik ara veya adres yaz...") },
+  { id: "bing", label: "Bing", short: "Bing", placeholder: tx("Search Bing or type an address...", "Bing'de ara veya adres yaz...") },
 ];
 
 const QUICK_SITES: QuickSite[] = [
-  { id: "google", name: "Google", subtitle: "Web Arama", url: "https://www.google.com", dot: "#4285f4", pinnedBar: true },
-  { id: "youtube", name: "YouTube", subtitle: "Video, Shorts & Listeler", url: "https://www.youtube.com", dot: "#ef4444", pinnedBar: true },
-  { id: "ytmusic", name: "YT Music", subtitle: "Albümler & Şarkılar", url: "https://music.youtube.com", dot: "#f97316", pinnedBar: true },
-  { id: "soundcloud", name: "SoundCloud", subtitle: "Bağımsız Müzik & Setler", url: "https://soundcloud.com", dot: "#fb923c", pinnedBar: true },
-  { id: "tiktok", name: "TikTok", subtitle: "Kısa Videolar & Sesler", url: "https://www.tiktok.com", dot: "#22d3ee", pinnedBar: true },
-  { id: "instagram", name: "Instagram", subtitle: "Reels & Videolar", url: "https://www.instagram.com", dot: "#ec4899", pinnedBar: true },
-  { id: "x", name: "X (Twitter)", subtitle: "Gönderi & Videolar", url: "https://x.com", dot: "#94a3b8", pinnedBar: true },
-  { id: "twitch", name: "Twitch", subtitle: "Canlı Yayın & Klipler", url: "https://www.twitch.tv", dot: "#a855f7", pinnedBar: true },
-  { id: "reddit", name: "Reddit", subtitle: "Topluluk & Videolar", url: "https://www.reddit.com", dot: "#f43f5e" },
+  { id: "google", name: "Google", subtitle: tx("Web Search", "Web Arama"), url: "https://www.google.com", dot: "#4285f4", pinnedBar: true },
+  { id: "youtube", name: "YouTube", subtitle: tx("Videos, Shorts & Playlists", "Video, Shorts & Listeler"), url: "https://www.youtube.com", dot: "#ef4444", pinnedBar: true },
+  { id: "ytmusic", name: "YT Music", subtitle: tx("Albums & Songs", "Albümler & Şarkılar"), url: "https://music.youtube.com", dot: "#f97316", pinnedBar: true },
+  { id: "soundcloud", name: "SoundCloud", subtitle: tx("Independent Music & Sets", "Bağımsız Müzik & Setler"), url: "https://soundcloud.com", dot: "#fb923c", pinnedBar: true },
+  { id: "tiktok", name: "TikTok", subtitle: tx("Short Videos & Sounds", "Kısa Videolar & Sesler"), url: "https://www.tiktok.com", dot: "#22d3ee", pinnedBar: true },
+  { id: "instagram", name: "Instagram", subtitle: tx("Reels & Videos", "Reels & Videolar"), url: "https://www.instagram.com", dot: "#ec4899", pinnedBar: true },
+  { id: "x", name: "X (Twitter)", subtitle: tx("Posts & Videos", "Gönderi & Videolar"), url: "https://x.com", dot: "#94a3b8", pinnedBar: true },
+  { id: "twitch", name: "Twitch", subtitle: tx("Live Streams & Clips", "Canlı Yayın & Klipler"), url: "https://www.twitch.tv", dot: "#a855f7", pinnedBar: true },
+  { id: "reddit", name: "Reddit", subtitle: tx("Community & Videos", "Topluluk & Videolar"), url: "https://www.reddit.com", dot: "#f43f5e" },
   { id: "facebook", name: "Facebook", subtitle: "Reels & Watch", url: "https://www.facebook.com/watch", dot: "#3b82f6" },
-  { id: "vimeo", name: "Vimeo", subtitle: "Sinematik 4K Videolar", url: "https://vimeo.com", dot: "#38bdf8" },
-  { id: "dailymotion", name: "Dailymotion", subtitle: "Klipler & Videolar", url: "https://www.dailymotion.com", dot: "#6366f1" },
-  { id: "bandcamp", name: "Bandcamp", subtitle: "Hi-Fi Albümler", url: "https://bandcamp.com", dot: "#14b8a6" },
-  { id: "duckduckgo", name: "DuckDuckGo", subtitle: "Gizli Arama", url: "https://duckduckgo.com", dot: "#eab308" },
+  { id: "vimeo", name: "Vimeo", subtitle: tx("Cinematic 4K Videos", "Sinematik 4K Videolar"), url: "https://vimeo.com", dot: "#38bdf8" },
+  { id: "dailymotion", name: "Dailymotion", subtitle: tx("Clips & Videos", "Klipler & Videolar"), url: "https://www.dailymotion.com", dot: "#6366f1" },
+  { id: "bandcamp", name: "Bandcamp", subtitle: tx("Hi-Fi Albums", "Hi-Fi Albümler"), url: "https://bandcamp.com", dot: "#14b8a6" },
+  { id: "duckduckgo", name: "DuckDuckGo", subtitle: tx("Private Search", "Gizli Arama"), url: "https://duckduckgo.com", dot: "#eab308" },
 ];
 
 const BOOKMARKS_KEY = "tkplay_custom_bookmarks_v1";
@@ -295,8 +296,10 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
       return;
     }
     autoOpenedRef.current = true;
+    // After a reload (language change) the tabs are still open in the backend.
     api
-      .browserCreateTab("tkplay://newtab", false, searchEngine)
+      .browserGetState()
+      .then((s) => (s.tabs.length > 0 ? s : api.browserCreateTab("tkplay://newtab", false, searchEngine)))
       .then(onStateChange)
       .catch(() => {});
   }, [active, browserState.tabs.length, onStateChange, searchEngine]);
@@ -327,7 +330,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
         const snap = await api.browserCreateTab(url, incognito, searchEngine);
         onStateChange(snap);
       } catch (err) {
-        onNotify("error", "Sekme Açılamadı", String(err));
+        onNotify("error", tx("Couldn't Open Tab", "Sekme Açılamadı"), String(err));
       }
     },
     [onNotify, onStateChange, searchEngine]
@@ -354,7 +357,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
           onStateChange(snap);
         }
       } catch (err) {
-        onNotify("error", "Sayfa Açılamadı", String(err));
+        onNotify("error", tx("Couldn't Open Page", "Sayfa Açılamadı"), String(err));
       }
     },
     [activeTab, onNotify, onStateChange, searchEngine]
@@ -367,7 +370,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
       const snap = await api.browserSwitchTab(tabId);
       onStateChange(snap);
     } catch (err) {
-      onNotify("error", "Sekme Hatası", String(err));
+      onNotify("error", tx("Tab Error", "Sekme Hatası"), String(err));
     }
   };
 
@@ -382,7 +385,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
         onStateChange(snap);
       }
     } catch (err) {
-      onNotify("error", "Sekme Kapatılamadı", String(err));
+      onNotify("error", tx("Couldn't Close Tab", "Sekme Kapatılamadı"), String(err));
     }
   };
 
@@ -435,11 +438,11 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
     const liveUrl = (await resolveFreshTabUrl()) || activeTab.url;
     if (bookmarks.some((b) => b.url === liveUrl)) {
       saveBookmarks(bookmarks.filter((b) => b.url !== liveUrl));
-      onNotify("info", "Yer İmi Kaldırıldı", `"${activeTab.title}" silindi.`);
+      onNotify("info", tx("Bookmark Removed", "Yer İmi Kaldırıldı"), tx(`"${activeTab.title}" was removed.`, `"${activeTab.title}" silindi.`));
     } else {
-      const cleanName = activeTab.title.replace(/^Gizli · /, "") || liveUrl;
+      const cleanName = activeTab.title.replace(/^(Private|Gizli) · /, "") || liveUrl;
       saveBookmarks([...bookmarks, { name: cleanName.slice(0, 36), url: liveUrl }]);
-      onNotify("success", "Yer İmi Eklendi", `"${cleanName}" hızlı çubuğa kaydedildi.`);
+      onNotify("success", tx("Bookmark Added", "Yer İmi Eklendi"), tx(`"${cleanName}" was saved to the quick bar.`, `"${cleanName}" hızlı çubuğa kaydedildi.`));
     }
   };
 
@@ -453,7 +456,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
     setNewBmName("");
     setNewBmUrl("");
     setShowAddBm(false);
-    onNotify("success", "Yer İmi Eklendi", `"${newBmName.trim()}" kaydedildi.`);
+    onNotify("success", tx("Bookmark Added", "Yer İmi Eklendi"), tx(`"${newBmName.trim()}" was saved.`, `"${newBmName.trim()}" kaydedildi.`));
   };
 
   const handleToggleExt = async (ext: BrowserExtension) => {
@@ -464,11 +467,11 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
         "info",
         ext.name,
         !ext.enabled
-          ? "Eklenti etkinleştirildi. Aktif sekmeye uygulamak için 'Aktif Sekmeye Uygula'ya basın."
-          : "Eklenti devre dışı bırakıldı."
+          ? tx("Extension turned on. Press 'Apply to Active Tab' to use it in the open tab.", "Eklenti etkinleştirildi. Aktif sekmeye uygulamak için 'Aktif Sekmeye Uygula'ya basın.")
+          : tx("Extension turned off.", "Eklenti devre dışı bırakıldı.")
       );
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -476,9 +479,9 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
     try {
       await api.deleteExtension(ext.id);
       await loadExtensions();
-      onNotify("info", "Eklenti Silindi", `"${ext.name}" kaldırıldı.`);
+      onNotify("info", tx("Extension Deleted", "Eklenti Silindi"), tx(`"${ext.name}" was removed.`, `"${ext.name}" kaldırıldı.`));
     } catch (err) {
-      onNotify("error", "Silinemedi", String(err));
+      onNotify("error", tx("Couldn't Delete", "Silinemedi"), String(err));
     }
   };
 
@@ -486,16 +489,16 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
     try {
       const picked = await open({
         multiple: false,
-        title: "Eklenti Dosyası Seç (.user.js, .js, .css)",
-        filters: [{ name: "Eklenti Dosyaları", extensions: ["js", "css"] }],
+        title: tx("Choose an Extension File (.user.js, .js, .css)", "Eklenti Dosyası Seç (.user.js, .js, .css)"),
+        filters: [{ name: tx("Extension Files", "Eklenti Dosyaları"), extensions: ["js", "css"] }],
       });
       if (typeof picked === "string" && picked.trim()) {
         const saved = await api.importExtensionFile(picked);
         await loadExtensions();
-        onNotify("success", "Eklenti Kuruldu", `"${saved.name}" tarayıcıya eklendi.`);
+        onNotify("success", tx("Extension Installed", "Eklenti Kuruldu"), tx(`"${saved.name}" was added to the browser.`, `"${saved.name}" tarayıcıya eklendi.`));
       }
     } catch (err) {
-      onNotify("error", "İçe Aktarma Hatası", String(err));
+      onNotify("error", tx("Import Error", "İçe Aktarma Hatası"), String(err));
     }
   };
 
@@ -504,15 +507,15 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
       const picked = await open({
         directory: true,
         multiple: false,
-        title: "Açık Eklenti Klasörü Seç (manifest.json içeren)",
+        title: tx("Choose an Unpacked Extension Folder (with manifest.json)", "Açık Eklenti Klasörü Seç (manifest.json içeren)"),
       });
       if (typeof picked === "string" && picked.trim()) {
         const saved = await api.importExtensionFolder(picked);
         await loadExtensions();
-        onNotify("success", "Paket Eklenti Kuruldu", `"${saved.name}" başarıyla eklendi.`);
+        onNotify("success", tx("Extension Package Installed", "Paket Eklenti Kuruldu"), tx(`"${saved.name}" was added.`, `"${saved.name}" başarıyla eklendi.`));
       }
     } catch (err) {
-      onNotify("error", "Klasör Eklentisi Hatası", String(err));
+      onNotify("error", tx("Folder Extension Error", "Klasör Eklentisi Hatası"), String(err));
     }
   };
 
@@ -524,9 +527,9 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
       const saved = await api.installExtensionUrl(extUrlInput.trim());
       setExtUrlInput("");
       await loadExtensions();
-      onNotify("success", "Eklenti İndirildi", `"${saved.name}" kuruldu.`);
+      onNotify("success", tx("Extension Downloaded", "Eklenti İndirildi"), tx(`"${saved.name}" was installed.`, `"${saved.name}" kuruldu.`));
     } catch (err) {
-      onNotify("error", "URL Eklenti Hatası", String(err));
+      onNotify("error", tx("URL Extension Error", "URL Eklenti Hatası"), String(err));
     } finally {
       setInstallingUrl(false);
     }
@@ -535,16 +538,16 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
   const handleSaveCustomScript = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!edName.trim() || (!edJs.trim() && !edCss.trim())) {
-      onNotify("error", "Eksik Alan", "Eklenti adı ve en az bir JS veya CSS kodu girin.");
+      onNotify("error", tx("Something Is Missing", "Eksik Alan"), tx("Enter a name and at least one JS or CSS code.", "Eklenti adı ve en az bir JS veya CSS kodu girin."));
       return;
     }
     try {
       const saved = await api.saveCustomExtension({
         id: `custom-${Date.now()}`,
         name: edName.trim(),
-        description: edDesc.trim() || "Kullanıcı tarafından yazıldı",
+        description: edDesc.trim() || tx("Written by the user", "Kullanıcı tarafından yazıldı"),
         version: "1.0.0",
-        author: "Sen",
+        author: tx("You", "Sen"),
         matchPattern: edMatch.trim() || "*",
         jsCode: edJs,
         cssCode: edCss,
@@ -559,9 +562,9 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
       setEdCss("");
       setShowEditor(false);
       await loadExtensions();
-      onNotify("success", "Özel Eklenti Kaydedildi", `"${saved.name}" aktif edildi.`);
+      onNotify("success", tx("Custom Extension Saved", "Özel Eklenti Kaydedildi"), tx(`"${saved.name}" is on.`, `"${saved.name}" aktif edildi.`));
     } catch (err) {
-      onNotify("error", "Kaydedilemedi", String(err));
+      onNotify("error", tx("Couldn't Save", "Kaydedilemedi"), String(err));
     }
   };
 
@@ -570,9 +573,9 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
     try {
       const snap = await api.browserReloadWithExtensions();
       onStateChange(snap);
-      onNotify("success", "Eklentiler Uygulandı", "Aktif sekme güncel eklentilerle yenilendi.");
+      onNotify("success", tx("Extensions Applied", "Eklentiler Uygulandı"), tx("The active tab was reloaded with the current extensions.", "Aktif sekme güncel eklentilerle yenilendi."));
     } catch (err) {
-      onNotify("error", "Yenilenemedi", String(err));
+      onNotify("error", tx("Couldn't Reload", "Yenilenemedi"), String(err));
     }
   };
 
@@ -582,15 +585,15 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
         directory: true,
         multiple: false,
         defaultPath: browserState.browserDownloadDir || undefined,
-        title: "Tarayıcı Dosya İndirme Klasörünü Seçin",
+        title: tx("Choose the Browser's Download Folder", "Tarayıcı Dosya İndirme Klasörünü Seçin"),
       });
       if (typeof picked === "string" && picked.trim()) {
         const snap = await api.browserSetDownloadDir(picked);
         onStateChange(snap);
-        onNotify("success", "Klasör Güncellendi", `Tarayıcı dosyaları artık buraya inecek: ${picked}`);
+        onNotify("success", tx("Folder Updated", "Klasör Güncellendi"), tx(`Browser files will now be saved here: ${picked}`, `Tarayıcı dosyaları artık buraya inecek: ${picked}`));
       }
     } catch (err) {
-      onNotify("error", "Klasör Seçilemedi", String(err));
+      onNotify("error", tx("Couldn't Choose Folder", "Klasör Seçilemedi"), String(err));
     }
   };
 
@@ -657,7 +660,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   type="button"
                   onClick={(e) => handleCloseTab(e, tab.id)}
                   className="p-0.5 rounded hover:bg-white/15 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
-                  title="Sekmeyi Kapat"
+                  title={tx("Close Tab", "Sekmeyi Kapat")}
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -670,20 +673,20 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
           <button
             type="button"
             onClick={() => handleCreateTab("tkplay://newtab", false)}
-            title="Yeni Sekme (Ctrl+T)"
+            title={tx("New Tab (Ctrl+T)", "Yeni Sekme (Ctrl+T)")}
             className="h-8 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-slate-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sekme</span>
+            <span className="hidden sm:inline">{tx("Tab", "Sekme")}</span>
           </button>
           <button
             type="button"
             onClick={() => handleCreateTab("tkplay://newtab", true)}
-            title="Gizli Sekme Aç (Ctrl+Shift+N)"
+            title={tx("Open Private Tab (Ctrl+Shift+N)", "Gizli Sekme Aç (Ctrl+Shift+N)")}
             className="h-8 px-2.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/35 text-purple-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
           >
             <EyeOff className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Gizli</span>
+            <span className="hidden sm:inline">{tx("Private", "Gizli")}</span>
           </button>
         </div>
       </div>
@@ -695,7 +698,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
             type="button"
             onClick={() => handleTabControl("back")}
             disabled={isNewTabPage}
-            title="Geri"
+            title={tx("Back", "Geri")}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] disabled:opacity-35 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -704,7 +707,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
             type="button"
             onClick={() => handleTabControl("forward")}
             disabled={isNewTabPage}
-            title="İleri"
+            title={tx("Forward", "İleri")}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] disabled:opacity-35 cursor-pointer"
           >
             <ArrowRight className="w-4 h-4" />
@@ -713,7 +716,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
             type="button"
             onClick={() => handleTabControl("reload")}
             disabled={isNewTabPage}
-            title="Yenile"
+            title={tx("Reload", "Yenile")}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] disabled:opacity-35 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${activeTab?.loading ? "animate-spin" : ""}`} />
@@ -721,7 +724,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
           <button
             type="button"
             onClick={handleGoHome}
-            title="Ana Sayfa / Yeni Sekme"
+            title={tx("Home / New Tab", "Ana Sayfa / Yeni Sekme")}
             className={`p-1.5 rounded-lg cursor-pointer ${
               isNewTabPage && !showExtensions
                 ? "text-white bg-white/[0.08]"
@@ -743,7 +746,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
           <select
             value={searchEngine}
             onChange={(e) => updateSearchEngine(e.target.value as SearchEngineId)}
-            title="Varsayılan Arama Motoru"
+            title={tx("Default Search Engine", "Varsayılan Arama Motoru")}
             className="tk-input h-8 px-2 rounded-lg text-[11px] font-semibold cursor-pointer shrink-0"
           >
             {SEARCH_ENGINES.map((eng) => (
@@ -757,7 +760,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
             {activeTab?.incognito ? (
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 text-[10px] font-semibold">
                 <EyeOff className="w-3 h-3" />
-                GİZLİ
+                {tx("PRIVATE", "GİZLİ")}
               </span>
             ) : (
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -777,7 +780,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               <button
                 type="button"
                 onClick={handleToggleCurrentBookmark}
-                title={isCurrentBookmarked ? "Yer İminden Kaldır" : "Bu Sayfayı Yer İmlerine Ekle"}
+                title={isCurrentBookmarked ? tx("Remove Bookmark", "Yer İminden Kaldır") : tx("Bookmark This Page", "Bu Sayfayı Yer İmlerine Ekle")}
                 className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-white/10 cursor-pointer ${
                   isCurrentBookmarked ? "text-amber-400" : "text-slate-400 hover:text-white"
                 }`}
@@ -793,7 +796,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
           <button
             type="button"
             onClick={() => setShowBookmarksBar((v) => !v)}
-            title="Hızlı Siteler Çubuğunu Göster / Gizle"
+            title={tx("Show / Hide the Quick Sites Bar", "Hızlı Siteler Çubuğunu Göster / Gizle")}
             className={`h-8 px-2 rounded-lg border text-xs flex items-center cursor-pointer ${
               showBookmarksBar
                 ? "tk-chip-active text-white"
@@ -809,7 +812,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               setShowExtensions(false);
               setShowBrowserDownloads((v) => !v);
             }}
-            title="Tarayıcı Dosya İndirmeleri (Normal Dosyalar & Klasör Seçimi)"
+            title={tx("Browser Downloads (Normal Files & Folder)", "Tarayıcı Dosya İndirmeleri (Normal Dosyalar & Klasör Seçimi)")}
             className={`h-8 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
               showBrowserDownloads
                 ? "tk-chip-active text-white"
@@ -828,7 +831,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               setShowBrowserDownloads(false);
               setShowExtensions((v) => !v);
             }}
-            title="Ciel Shield — Engellenen Reklam Sayısı"
+            title={tx("Ciel Shield — Ads Blocked", "Ciel Shield — Engellenen Reklam Sayısı")}
             className="h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -841,7 +844,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               setShowBrowserDownloads(false);
               setShowExtensions((v) => !v);
             }}
-            title="Tarayıcı Eklentileri (Yükle / Yönet)"
+            title={tx("Browser Extensions (Install / Manage)", "Tarayıcı Eklentileri (Yükle / Yönet)")}
             className={`h-8 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
               showExtensions
                 ? "tk-chip-active text-white"
@@ -849,7 +852,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
             }`}
           >
             <Puzzle className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Eklentiler</span>
+            <span className="hidden lg:inline">{tx("Extensions", "Eklentiler")}</span>
             <span className="text-[10px] px-1.5 rounded bg-white/10">{enabledExtCount}</span>
           </button>
 
@@ -859,16 +862,16 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               <button
                 type="button"
                 onClick={handleExplicitVideoDownload}
-                title="Bu sayfanın URL'sini kopyala ve Video/Müzik İndiriciye gönder"
+                title={tx("Send this page's link to the Video/Music Downloader", "Bu sayfanın URL'sini kopyala ve Video/Müzik İndiriciye gönder")}
                 className="tk-btn-primary h-8 px-2.5 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Film className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Video İndir</span>
+                <span className="hidden xl:inline">{tx("Download Video", "Video İndir")}</span>
               </button>
               <button
                 type="button"
                 onClick={handleExplicitQuickMp3}
-                title="Bu sayfanın URL'sini kopyala ve Hızlı MP3 (320 kbps) indir"
+                title={tx("Download this page as a quick MP3 (320 kbps)", "Bu sayfanın URL'sini kopyala ve Hızlı MP3 (320 kbps) indir")}
                 className="tk-btn-ghost h-8 px-2 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
               >
                 <Headphones className="w-3.5 h-3.5" />
@@ -879,7 +882,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   const u = await resolveFreshTabUrl();
                   if (u) onSaveOnlinePlaylistUrl(u);
                 }}
-                title="Bu Sayfadaki Oynatma Listesini Kaydet"
+                title={tx("Save the Playlist on This Page", "Bu Sayfadaki Oynatma Listesini Kaydet")}
                 className="tk-btn-accent h-8 px-2 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
               >
                 <ListPlus className="w-3.5 h-3.5" />
@@ -934,10 +937,10 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               <div>
                 <h2 className="text-lg font-bold text-white flex items-center gap-2">
                   <FolderDown className="w-5 h-5" style={{ color: "var(--tk-primary)" }} />
-                  <span>Tarayıcı Dosya İndirmeleri</span>
+                  <span>{tx("Browser Downloads", "Tarayıcı Dosya İndirmeleri")}</span>
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Sitelerden indirdiğin normal dosyalar (ZIP, EXE, PDF, görsel, eklenti dosyaları) Video İndiriciye gönderilmeden doğrudan buraya iner.
+                  {tx("Normal files from websites (ZIP, EXE, PDF, images, extension files) are saved here directly, without going through the Video Downloader.", "Sitelerden indirdiğin normal dosyalar (ZIP, EXE, PDF, görsel, eklenti dosyaları) Video İndiriciye gönderilmeden doğrudan buraya iner.")}
                 </p>
               </div>
               <button
@@ -945,17 +948,17 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                 onClick={() => setShowBrowserDownloads(false)}
                 className="tk-btn-ghost h-9 px-3.5 rounded-xl text-xs cursor-pointer"
               >
-                Tarayıcıya Dön
+                {tx("Back to Browser", "Tarayıcıya Dön")}
               </button>
             </div>
 
             <section className="tk-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Tarayıcı İndirme Klasörü
+                  {tx("Browser Download Folder", "Tarayıcı İndirme Klasörü")}
                 </p>
                 <p className="text-xs font-mono text-white truncate mt-1">
-                  {browserState.browserDownloadDir || "Varsayılan İndirilenler"}
+                  {browserState.browserDownloadDir || tx("Default Downloads", "Varsayılan İndirilenler")}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -965,7 +968,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   className="tk-btn-primary h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
-                  <span>Klasör Seç</span>
+                  <span>{tx("Choose Folder", "Klasör Seç")}</span>
                 </button>
                 {browserState.browserDownloadDir && (
                   <button
@@ -973,7 +976,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                     onClick={() => api.revealInFolder(browserState.browserDownloadDir).catch(() => {})}
                     className="tk-btn-ghost h-9 px-3 rounded-xl text-xs cursor-pointer"
                   >
-                    Klasörü Aç
+                    {tx("Open Folder", "Klasörü Aç")}
                   </button>
                 )}
               </div>
@@ -982,7 +985,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Son İndirilen Dosyalar ({totalBrowserDlCount})
+                  {tx("Recent Downloads (", "Son İndirilen Dosyalar (")}{totalBrowserDlCount})
                 </p>
                 {totalBrowserDlCount > 0 && (
                   <button
@@ -990,7 +993,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                     onClick={() => api.browserClearFileDownloads().then(onStateChange).catch(() => {})}
                     className="text-xs text-slate-400 hover:text-white cursor-pointer"
                   >
-                    Listeyi Temizle
+                    {tx("Clear List", "Listeyi Temizle")}
                   </button>
                 )}
               </div>
@@ -998,9 +1001,9 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               {totalBrowserDlCount === 0 ? (
                 <div className="tk-panel rounded-2xl py-12 px-6 text-center space-y-2">
                   <Download className="w-8 h-8 text-slate-600 mx-auto" />
-                  <p className="text-xs font-medium text-slate-300">Henüz tarayıcıdan dosya indirilmedi</p>
+                  <p className="text-xs font-medium text-slate-300">{tx("Nothing downloaded from the browser yet", "Henüz tarayıcıdan dosya indirilmedi")}</p>
                   <p className="text-[11px] text-slate-500">
-                    Herhangi bir siteden dosya indirdiğinde normal Google Chrome gibi seçtiğin klasöre iner ve burada listelenir. Video/müzik indirmek istediğinde ise üstteki « Video İndir » butonuna basman yeterli.
+                    {tx("When you download a file from any site, it goes to the folder you chose, like in any browser, and is listed here. To download a video or music, just press « Download Video » at the top.", "Herhangi bir siteden dosya indirdiğinde normal Google Chrome gibi seçtiğin klasöre iner ve burada listelenir. Video/müzik indirmek istediğinde ise üstteki « Video İndir » butonuna basman yeterli.")}
                   </p>
                 </div>
               ) : (
@@ -1036,15 +1039,15 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                                 try {
                                   const saved = await api.importExtensionFile(dl.filePath);
                                   await loadExtensions();
-                                  onNotify("success", "Eklenti Kuruldu", `"${saved.name}" eklentilere eklendi.`);
+                                  onNotify("success", tx("Extension Installed", "Eklenti Kuruldu"), tx(`"${saved.name}" was added to the extensions.`, `"${saved.name}" eklentilere eklendi.`));
                                 } catch (err) {
-                                  onNotify("error", "Eklenti Hatası", String(err));
+                                  onNotify("error", tx("Extension Error", "Eklenti Hatası"), String(err));
                                 }
                               }}
                               className="tk-btn-accent h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                             >
                               <Puzzle className="w-3.5 h-3.5" />
-                              <span>Eklenti Olarak Kur</span>
+                              <span>{tx("Install as Extension", "Eklenti Olarak Kur")}</span>
                             </button>
                           )}
                           {dl.status === "completed" && (
@@ -1054,7 +1057,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                               className="tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                             >
                               <FolderOpen className="w-3.5 h-3.5" />
-                              <span>Klasörde Göster</span>
+                              <span>{tx("Show in Folder", "Klasörde Göster")}</span>
                             </button>
                           )}
                         </div>
@@ -1073,10 +1076,10 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
               <div>
                 <h2 className="text-lg font-bold text-white flex items-center gap-2">
                   <Puzzle className="w-5 h-5" style={{ color: "var(--tk-primary)" }} />
-                  <span>Tarayıcı Eklenti Yöneticisi</span>
+                  <span>{tx("Browser Extension Manager", "Tarayıcı Eklenti Yöneticisi")}</span>
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Yerleşik Ciel İndirici & Reklam Engelleyici’yi yönet veya istediğin .user.js, .js, .css ya da manifest.json eklentisini kur.
+                  {tx("Manage the built-in Ciel Downloader & Ad Blocker, or install any .user.js, .js, .css or manifest.json extension.", "Yerleşik Ciel İndirici & Reklam Engelleyici’yi yönet veya istediğin .user.js, .js, .css ya da manifest.json eklentisini kur.")}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1086,22 +1089,22 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   className="tk-btn-primary h-9 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Aktif Sekmeye Uygula</span>
+                  <span>{tx("Apply to Active Tab", "Aktif Sekmeye Uygula")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowExtensions(false)}
                   className="tk-btn-ghost h-9 px-3 rounded-xl text-xs cursor-pointer"
                 >
-                  Tarayıcıya Dön
+                  {tx("Back to Browser", "Tarayıcıya Dön")}
                 </button>
               </div>
             </div>
 
             <section className="tk-panel rounded-2xl p-4 space-y-3">
-              <p className="text-xs font-semibold text-white">Yeni Eklenti Kur</p>
+              <p className="text-xs font-semibold text-white">{tx("Install New Extension", "Yeni Eklenti Kur")}</p>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                WebView2 motoru Chrome Web Store'un kapalı <code className="text-slate-300">.crx</code> paketlerini doğrudan mağaza sayfasından kurmaz; ancak açık eklenti klasörlerini (<code className="text-slate-300">manifest.json</code>), <code className="text-slate-300">.user.js</code> / <code className="text-slate-300">.js</code> / <code className="text-slate-300">.css</code> dosyalarını veya GreasyFork/GitHub linklerini buradan doğrudan kurabilirsin.
+                {tx("The WebView2 engine can't install the Chrome Web Store's closed ", "WebView2 motoru Chrome Web Store'un kapalı ")}<code className="text-slate-300">.crx</code>{tx(" packages from the store page, but you can install unpacked extension folders (", " paketlerini doğrudan mağaza sayfasından kurmaz; ancak açık eklenti klasörlerini (")}<code className="text-slate-300">manifest.json</code>), <code className="text-slate-300">.user.js</code> / <code className="text-slate-300">.js</code> / <code className="text-slate-300">.css</code>{tx(" files or GreasyFork/GitHub links right here.", " dosyalarını veya GreasyFork/GitHub linklerini buradan doğrudan kurabilirsin.")}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1110,7 +1113,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   className="tk-btn-ghost h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileCode2 className="w-3.5 h-3.5" />
-                  <span>Dosyadan Yükle (.user.js / .js / .css)</span>
+                  <span>{tx("Install from File (.user.js / .js / .css)", "Dosyadan Yükle (.user.js / .js / .css)")}</span>
                 </button>
                 <button
                   type="button"
@@ -1118,7 +1121,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   className="tk-btn-ghost h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
-                  <span>Klasörden Yükle (manifest.json)</span>
+                  <span>{tx("Install from Folder (manifest.json)", "Klasörden Yükle (manifest.json)")}</span>
                 </button>
                 <button
                   type="button"
@@ -1126,7 +1129,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   className="tk-btn-accent h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Code2 className="w-3.5 h-3.5" />
-                  <span>Kendi Eklentini Yaz</span>
+                  <span>{tx("Write Your Own Extension", "Kendi Eklentini Yaz")}</span>
                 </button>
               </div>
 
@@ -1137,7 +1140,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                     type="text"
                     value={extUrlInput}
                     onChange={(e) => setExtUrlInput(e.target.value)}
-                    placeholder="Eklenti URL'si yapıştır (GreasyFork / GitHub raw .user.js veya .css)..."
+                    placeholder={tx("Paste an extension URL (GreasyFork / GitHub raw .user.js or .css)...", "Eklenti URL'si yapıştır (GreasyFork / GitHub raw .user.js veya .css)...")}
                     className="tk-input w-full h-9 pl-8 pr-3 rounded-xl text-xs"
                   />
                 </div>
@@ -1151,7 +1154,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   ) : (
                     <Plus className="w-3.5 h-3.5" />
                   )}
-                  <span>URL'den Kur</span>
+                  <span>{tx("Install from URL", "URL'den Kur")}</span>
                 </button>
               </form>
 
@@ -1165,21 +1168,21 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                       type="text"
                       value={edName}
                       onChange={(e) => setEdName(e.target.value)}
-                      placeholder="Eklenti Adı"
+                      placeholder={tx("Extension Name", "Eklenti Adı")}
                       className="tk-input h-9 px-3 rounded-lg text-xs"
                     />
                     <input
                       type="text"
                       value={edDesc}
                       onChange={(e) => setEdDesc(e.target.value)}
-                      placeholder="Kısa açıklama"
+                      placeholder={tx("Short description", "Kısa açıklama")}
                       className="tk-input h-9 px-3 rounded-lg text-xs"
                     />
                     <input
                       type="text"
                       value={edMatch}
                       onChange={(e) => setEdMatch(e.target.value)}
-                      placeholder="Site filtresi (* veya *youtube.com*)"
+                      placeholder={tx("Site filter (* or *youtube.com*)", "Site filtresi (* veya *youtube.com*)")}
                       className="tk-input h-9 px-3 rounded-lg text-xs font-mono"
                     />
                   </div>
@@ -1188,14 +1191,14 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                       value={edJs}
                       onChange={(e) => setEdJs(e.target.value)}
                       rows={5}
-                      placeholder="// JavaScript kodu (opsiyonel)..."
+                      placeholder={tx("// JavaScript code (optional)...", "// JavaScript kodu (opsiyonel)...")}
                       className="tk-input p-2.5 rounded-lg text-xs font-mono"
                     />
                     <textarea
                       value={edCss}
                       onChange={(e) => setEdCss(e.target.value)}
                       rows={5}
-                      placeholder="/* Özel CSS kodu (opsiyonel)... */"
+                      placeholder={tx("/* Custom CSS code (optional)... */", "/* Özel CSS kodu (opsiyonel)... */")}
                       className="tk-input p-2.5 rounded-lg text-xs font-mono"
                     />
                   </div>
@@ -1205,13 +1208,13 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                       onClick={() => setShowEditor(false)}
                       className="tk-btn-ghost h-8 px-3 rounded-lg text-xs cursor-pointer"
                     >
-                      İptal
+                      {tx("Cancel", "İptal")}
                     </button>
                     <button
                       type="submit"
                       className="tk-btn-primary h-8 px-4 rounded-lg text-xs cursor-pointer"
                     >
-                      Eklentiyi Kaydet
+                      {tx("Save Extension", "Eklentiyi Kaydet")}
                     </button>
                   </div>
                 </form>
@@ -1220,7 +1223,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
 
             <section className="space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Yüklü Eklentiler ({extensions.length})
+                {tx("Installed Extensions (", "Yüklü Eklentiler (")}{extensions.length})
               </p>
               <div className="space-y-2">
                 {extensions.map((ext) => (
@@ -1242,13 +1245,13 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                               color: "var(--tk-primary)",
                             }}
                           >
-                            Yerleşik
+                            {tx("Built-in", "Yerleşik")}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-slate-400 mt-1">{ext.description}</p>
                       <p className="text-[10px] text-slate-500 mt-1 font-mono">
-                        Yazar: {ext.author} · Kapsam: {ext.matchPattern}
+                        {tx("Author: ", "Yazar: ")}{ext.author}{tx(" · Scope: ", " · Kapsam: ")}{ext.matchPattern}
                       </p>
                     </div>
 
@@ -1262,13 +1265,13 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                             : "bg-white/[0.04] border-white/10 text-slate-400"
                         }`}
                       >
-                        {ext.enabled ? "Aktif" : "Kapalı"}
+                        {ext.enabled ? tx("On", "Aktif") : tx("Off", "Kapalı")}
                       </button>
                       {!ext.isBuiltin && (
                         <button
                           type="button"
                           onClick={() => handleDeleteExt(ext)}
-                          title="Eklentiyi Sil"
+                          title={tx("Delete Extension", "Eklentiyi Sil")}
                           className="p-2 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1296,9 +1299,9 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                       <div className="w-12 h-12 rounded-2xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center mx-auto">
                         <EyeOff className="w-6 h-6 text-purple-300" />
                       </div>
-                      <h1 className="text-2xl font-bold text-purple-100">Gizli Sekme</h1>
+                      <h1 className="text-2xl font-bold text-purple-100">{tx("Private Tab", "Gizli Sekme")}</h1>
                       <p className="text-xs text-purple-300/80">
-                        Aramaların, ziyaret geçmişin ve çerezlerin bu sekme kapatıldığında iz bırakmaz.
+                        {tx("Your searches, history and cookies leave no trace when this tab is closed.", "Aramaların, ziyaret geçmişin ve çerezlerin bu sekme kapatıldığında iz bırakmaz.")}
                       </p>
                     </>
                   ) : (
@@ -1307,7 +1310,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                         TKPlay <span style={{ color: "var(--tk-primary)" }}>Ciel</span>
                       </h1>
                       <p className="text-xs text-slate-400">
-                        Reklamsız gezin, doğrudan web'de ara veya tek tıkla müzik ve video indir.
+                        {tx("Browse without ads, search the web, or download music and video with one click.", "Reklamsız gezin, doğrudan web'de ara veya tek tıkla müzik ve video indir.")}
                       </p>
                     </>
                   )}
@@ -1357,7 +1360,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                       type="submit"
                       className="tk-btn-primary h-9 px-5 rounded-xl text-xs font-semibold absolute right-1.5 cursor-pointer"
                     >
-                      Ara / Git
+                      {tx("Search / Go", "Ara / Git")}
                     </button>
                   </form>
                 </div>
@@ -1366,7 +1369,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Yer İmlerin
+                      {tx("Your Bookmarks", "Yer İmlerin")}
                     </p>
                     <button
                       type="button"
@@ -1374,7 +1377,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                       className="text-xs font-medium text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
                     >
                       <BookmarkPlus className="w-3.5 h-3.5" />
-                      <span>Yer İmi Ekle</span>
+                      <span>{tx("Add Bookmark", "Yer İmi Ekle")}</span>
                     </button>
                   </div>
 
@@ -1387,7 +1390,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                         type="text"
                         value={newBmName}
                         onChange={(e) => setNewBmName(e.target.value)}
-                        placeholder="Site adı (örn: Google)"
+                        placeholder={tx("Site name (e.g. Google)", "Site adı (örn: Google)")}
                         className="tk-input h-8 px-3 rounded-lg text-xs flex-1 min-w-32"
                       />
                       <input
@@ -1401,7 +1404,7 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                         type="submit"
                         className="tk-btn-primary h-8 px-3.5 rounded-lg text-xs cursor-pointer"
                       >
-                        Kaydet
+                        {tx("Save", "Kaydet")}
                       </button>
                     </form>
                   )}
@@ -1436,10 +1439,10 @@ export const EmbeddedBrowserView: React.FC<EmbeddedBrowserViewProps> = ({
                   )}
                 </section>
 
-                {/* Integrated Hızlı Siteler Grid right inside Browser */}
+                {/* Integrated quick sites grid right inside the browser */}
                 <section className="space-y-2.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Hızlı Siteler
+                    {tx("Quick Sites", "Hızlı Siteler")}
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                     {QUICK_SITES.map((site) => (

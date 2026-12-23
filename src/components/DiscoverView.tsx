@@ -40,6 +40,7 @@ import {
   isLikelyUrl,
   normalizeUrl,
 } from "../utils";
+import { tx } from "../i18n";
 
 interface DiscoverViewProps {
   settings: AppSettings;
@@ -56,19 +57,19 @@ interface DiscoverViewProps {
 }
 
 const ASPECT_RATIO_OPTIONS: { id: AspectRatioOption; label: string }[] = [
-  { id: "original", label: "Orijinal" },
+  { id: "original", label: tx("Original", "Orijinal") },
   { id: "16:9", label: "16:9" },
   { id: "9:16", label: "9:16 Shorts" },
   { id: "4:3", label: "4:3" },
-  { id: "1:1", label: "1:1 Kare" },
+  { id: "1:1", label: tx("1:1 Square", "1:1 Kare") },
   { id: "21:9", label: "21:9" },
-  { id: "custom", label: "Özel (WxH)" },
+  { id: "custom", label: tx("Custom (WxH)", "Özel (WxH)") },
 ];
 
 const FIT_MODES: { id: FitModeOption; label: string }[] = [
-  { id: "crop", label: "Kırp & Doldur" },
-  { id: "pad", label: "Sığdır (Siyah Şerit)" },
-  { id: "stretch", label: "Esnet" },
+  { id: "crop", label: tx("Crop & Fill", "Kırp & Doldur") },
+  { id: "pad", label: tx("Fit (Black Bars)", "Sığdır (Siyah Şerit)") },
+  { id: "stretch", label: tx("Stretch", "Esnet") },
 ];
 
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
@@ -103,7 +104,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [visibleEntryLimit, setVisibleEntryLimit] = useState(250);
   const [createPlaylistFolder, setCreatePlaylistFolder] = useState(true);
   const [queuing, setQueuing] = useState(false);
-  // Liste senkronu: daha önce indirilmiş parçalar tekrar indirilmez.
+  // Playlist sync: tracks that were already downloaded aren't downloaded again.
   const [syncMap, setSyncMap] = useState<Record<string, PlaylistSyncStatus>>({});
   const [syncChecking, setSyncChecking] = useState(false);
   const [onlyMissing, setOnlyMissing] = useState(true);
@@ -156,7 +157,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   ) => {
     const clean = normalizeUrl(rawUrl);
     setLoading(true);
-    setLoadingText("Formatlar ve altyazılar çözümleniyor...");
+    setLoadingText(tx("Reading formats and subtitles...", "Formatlar ve altyazılar çözümleniyor..."));
     setSubEditorOpen(false);
     setSubContent("");
     try {
@@ -186,13 +187,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       }
       onNotify(
         "success",
-        "Hazır",
+        tx("Ready", "Hazır"),
         info.isPlaylist
-          ? `${info.playlistCount} parçalık oynatma listesi yüklendi.`
-          : `"${info.title}" analiz edildi.`
+          ? tx(`Loaded a playlist with ${info.playlistCount} tracks.`, `${info.playlistCount} parçalık oynatma listesi yüklendi.`)
+          : tx(`"${info.title}" is ready.`, `"${info.title}" analiz edildi.`)
       );
     } catch (err) {
-      onNotify("error", "Analiz Hatası", String(err));
+      onNotify("error", tx("Couldn't Read Link", "Analiz Hatası"), String(err));
     } finally {
       setLoading(false);
     }
@@ -217,16 +218,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     const trimmed = searchTerm.trim();
     if (!trimmed) return;
     setLoading(true);
-    setLoadingText(`"${trimmed}" aranıyor...`);
+    setLoadingText(tx(`Searching for "${trimmed}"...`, `"${trimmed}" aranıyor...`));
     setMediaInfo(null);
     try {
       const results = await api.searchMedia(trimmed, 12);
       setSearchResults(results);
       if (results.length === 0) {
-        onNotify("info", "Sonuç Yok", "Eşleşen içerik bulunamadı.");
+        onNotify("info", tx("No Results", "Sonuç Yok"), tx("No matching content was found.", "Eşleşen içerik bulunamadı."));
       }
     } catch (err) {
-      onNotify("error", "Arama Hatası", String(err));
+      onNotify("error", tx("Search Error", "Arama Hatası"), String(err));
     } finally {
       setLoading(false);
     }
@@ -253,7 +254,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         }
       }
     } catch {
-      onNotify("info", "Pano", "Ctrl+V ile yapıştırabilirsiniz.");
+      onNotify("info", tx("Clipboard", "Pano"), tx("You can paste with Ctrl+V.", "Ctrl+V ile yapıştırabilirsiniz."));
     }
   };
 
@@ -282,18 +283,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       if (mediaInfo.isPlaylist && mediaInfo.entries.length > 0) {
         const picked = mediaInfo.entries.filter((e) => selectedEntries[e.id || e.url]);
         if (picked.length === 0) {
-          onNotify("info", "Seçim Gerekli", "En az bir parça seçin.");
+          onNotify("info", tx("Nothing Selected", "Seçim Gerekli"), tx("Select at least one track.", "En az bir parça seçin."));
           return;
         }
         let createdPlaylistId: string | null = null;
         if (createPlaylistFolder) {
           try {
-            // Aynı adlı liste daha önce oluşturulduysa onu kullan (eksikler aynı listeye eklenir).
+            // If a playlist with the same name was made before, use it (the missing ones are added to it).
             const existing = (await api.listPlaylists().catch(() => [])).find(
               (p) => p.name.trim() === mediaInfo.title.trim()
             );
             const pl =
-              existing || (await api.createPlaylist(mediaInfo.title, `${picked.length} parça`));
+              existing || (await api.createPlaylist(mediaInfo.title, tx(`${picked.length} tracks`, `${picked.length} parça`)));
             createdPlaylistId = pl.id;
             await onRefreshPlaylists();
           } catch {
@@ -327,7 +328,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             referer: mediaInfo.referer || null,
           });
         }
-        onNotify("success", "Kuyruğa Eklendi", `${picked.length} parça sırayla indirilecek.`);
+        onNotify("success", tx("Added to Queue", "Kuyruğa Eklendi"), tx(`${picked.length} tracks will download one after another.`, `${picked.length} parça sırayla indirilecek.`));
       } else {
         await onStartDownload({
           url: mediaInfo.url,
@@ -375,9 +376,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         text,
         settings.downloadDir
       );
-      onNotify("success", "Altyazı İndirildi", savedPath);
+      onNotify("success", tx("Subtitles Downloaded", "Altyazı İndirildi"), savedPath);
     } catch (err) {
-      onNotify("error", "Altyazı Hatası", String(err));
+      onNotify("error", tx("Subtitle Error", "Altyazı Hatası"), String(err));
     } finally {
       setSubLoading(false);
     }
@@ -396,7 +397,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setSubContent(text);
       setSubEditorOpen(true);
     } catch (err) {
-      onNotify("error", "Altyazı Okunamadı", String(err));
+      onNotify("error", tx("Couldn't Read Subtitles", "Altyazı Okunamadı"), String(err));
     } finally {
       setSubLoading(false);
     }
@@ -412,9 +413,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         subContent,
         settings.downloadDir
       );
-      onNotify("success", "Altyazı Kaydedildi", savedPath);
+      onNotify("success", tx("Subtitles Saved", "Altyazı Kaydedildi"), savedPath);
     } catch (err) {
-      onNotify("error", "Kayıt Hatası", String(err));
+      onNotify("error", tx("Couldn't Save", "Kayıt Hatası"), String(err));
     }
   };
 
@@ -426,7 +427,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       .map(normalizeUrl);
 
     if (urls.length === 0) {
-      onNotify("info", "Link Yok", "Her satıra geçerli bir link yapıştırın.");
+      onNotify("info", tx("No Link", "Link Yok"), tx("Paste one valid link per line.", "Her satıra geçerli bir link yapıştırın."));
       return;
     }
 
@@ -436,7 +437,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         const u = urls[i];
         await onStartDownload({
           url: u,
-          title: `Toplu Bağlantı #${i + 1}`,
+          title: tx(`Bulk Link #${i + 1}`, `Toplu Bağlantı #${i + 1}`),
           uploader: new URL(u).hostname.replace(/^www\./, ""),
           mode: batchMode,
           maxHeight: batchMode === "video" ? batchHeight : null,
@@ -451,7 +452,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       }
       setBatchUrlsText("");
       setActiveTool("none");
-      onNotify("success", "Toplu Kuyruk", `${urls.length} link sıraya eklendi.`);
+      onNotify("success", tx("Bulk Queue", "Toplu Kuyruk"), tx(`${urls.length} links added to the queue.`, `${urls.length} link sıraya eklendi.`));
     } finally {
       setBatchQueuing(false);
     }
@@ -461,14 +462,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     try {
       const picked = await open({
         multiple: false,
-        title: "Video Seçin",
+        title: tx("Choose Videos", "Video Seçin"),
         filters: [
-          { name: "Video Dosyaları", extensions: ["mp4", "mkv", "webm", "mov", "avi", "m4v", "flv"] },
+          { name: tx("Video Files", "Video Dosyaları"), extensions: ["mp4", "mkv", "webm", "mov", "avi", "m4v", "flv"] },
         ],
       });
       if (typeof picked === "string") setConvInputPath(picked);
     } catch (err) {
-      onNotify("error", "Dosya Seçilemedi", String(err));
+      onNotify("error", tx("Couldn't Choose File", "Dosya Seçilemedi"), String(err));
     }
   };
 
@@ -483,17 +484,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         settings.downloadDir
       );
       await onRefreshLibrary();
-      onNotify("success", "Dönüştürüldü", `${item.title}.${convFormat} kütüphaneye eklendi.`);
+      onNotify("success", tx("Converted", "Dönüştürüldü"), tx(`${item.title}.${convFormat} was added to your library.`, `${item.title}.${convFormat} kütüphaneye eklendi.`));
       setConvInputPath("");
     } catch (err) {
-      onNotify("error", "Dönüştürme Hatası", String(err));
+      onNotify("error", tx("Conversion Error", "Dönüştürme Hatası"), String(err));
     } finally {
       setConverting(false);
     }
   };
 
   const urlDetected = isLikelyUrl(query);
-  // Liste açıldığında (veya mod / klasör seçeneği değişince) diskteki dosyalarla karşılaştır.
+  // Compare with the files on disk when a playlist is opened (or the mode / folder option changes).
   useEffect(() => {
     if (!mediaInfo?.isPlaylist || mediaInfo.entries.length === 0) {
       setSyncMap({});
@@ -573,7 +574,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Video, müzik veya oynatma listesi linki yapıştır ya da ara..."
+              placeholder={tx("Search, or paste a video, music or playlist link...", "Video, müzik veya oynatma listesi linki yapıştır ya da ara...")}
               className="tk-input w-full h-11 pl-10 pr-24 rounded-xl text-sm"
             />
             <button
@@ -582,7 +583,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               className="tk-btn-ghost absolute right-2 top-1/2 -translate-y-1/2 h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer"
             >
               <ClipboardPaste className="w-3 h-3" />
-              <span>Yapıştır</span>
+              <span>{tx("Paste", "Yapıştır")}</span>
             </button>
           </div>
 
@@ -598,7 +599,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             ) : (
               <Search className="w-4 h-4" />
             )}
-            <span>{urlDetected ? "Çözümle" : "Ara"}</span>
+            <span>{urlDetected ? tx("Open", "Çözümle") : tx("Search", "Ara")}</span>
           </button>
         </form>
 
@@ -613,7 +614,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>Çoklu Link</span>
+              <span>{tx("Many Links", "Çoklu Link")}</span>
             </button>
             <button
               type="button"
@@ -623,18 +624,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               }`}
             >
               <FileAudio className="w-3.5 h-3.5" />
-              <span>Video → Ses</span>
+              <span>{tx("Video → Audio", "Video → Ses")}</span>
             </button>
           </div>
           <span className="text-[11px] text-slate-500 hidden sm:inline">
-            YouTube, SoundCloud, TikTok, Instagram, X & 1000+ site
+            {tx("YouTube, SoundCloud, TikTok, Instagram, X & 1000+ sites", "YouTube, SoundCloud, TikTok, Instagram, X & 1000+ site")}
           </span>
         </div>
 
         {activeTool === "batch" && (
           <div className="p-3.5 rounded-xl bg-black/30 border border-white/[0.08] space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white">Her satıra 1 link yapıştır</span>
+              <span className="text-xs font-semibold text-white">{tx("Paste 1 link per line", "Her satıra 1 link yapıştır")}</span>
               <button
                 type="button"
                 onClick={() => setActiveTool("none")}
@@ -657,7 +658,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   onChange={(e) => setBatchMode(e.target.value as "audio" | "video")}
                   className="tk-input h-8 px-2.5 rounded-lg text-xs"
                 >
-                  <option value="audio">Müzik (MP3 · 320k)</option>
+                  <option value="audio">{tx("Music (MP3 · 320k)", "Müzik (MP3 · 320k)")}</option>
                   <option value="video">Video (MP4)</option>
                 </select>
                 {batchMode === "video" && (
@@ -679,7 +680,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 onClick={handleQueueBatchUrls}
                 className="tk-btn-primary h-8 px-4 rounded-lg text-xs cursor-pointer disabled:opacity-50"
               >
-                {batchQueuing ? "Ekleniyor..." : "Sıraya Ekle"}
+                {batchQueuing ? tx("Adding...", "Ekleniyor...") : tx("Add to Queue", "Sıraya Ekle")}
               </button>
             </div>
           </div>
@@ -688,7 +689,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         {activeTool === "converter" && (
           <div className="p-3.5 rounded-xl bg-black/30 border border-white/[0.08] space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white">Yerel Video → Ses Dönüştürücü</span>
+              <span className="text-xs font-semibold text-white">{tx("Local Video → Audio Converter", "Yerel Video → Ses Dönüştürücü")}</span>
               <button
                 type="button"
                 onClick={() => setActiveTool("none")}
@@ -702,7 +703,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 type="text"
                 readOnly
                 value={convInputPath}
-                placeholder="Video dosyası seç..."
+                placeholder={tx("Choose a video file...", "Video dosyası seç...")}
                 className="tk-input flex-1 min-w-48 h-9 px-3 rounded-lg text-xs font-mono"
               />
               <button
@@ -710,7 +711,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 onClick={handlePickConvertFile}
                 className="tk-btn-ghost h-9 px-3.5 rounded-lg text-xs cursor-pointer"
               >
-                Seç
+                {tx("Choose", "Seç")}
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -744,7 +745,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 onClick={handleConvertLocal}
                 className="tk-btn-accent h-8 px-4 rounded-lg text-xs cursor-pointer disabled:opacity-50"
               >
-                {converting ? "Dönüştürülüyor..." : "Dönüştür"}
+                {converting ? tx("Converting...", "Dönüştürülüyor...") : tx("Convert", "Dönüştür")}
               </button>
             </div>
           </div>
@@ -798,7 +799,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   )}
                   {mediaInfo.isPlaylist && (
                     <span className="px-2 py-0.5 rounded-md bg-white/10 text-white font-semibold">
-                      {mediaInfo.playlistCount} parça
+                      {mediaInfo.playlistCount}{tx(" tracks", " parça")}
                     </span>
                   )}
                 </div>
@@ -807,7 +808,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               {!mediaInfo.isPlaylist && mediaInfo.url.includes("list=") && (
                 <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-slate-300">
-                    Bu bağlantı bir oynatma listesine ait.
+                    {tx("This link belongs to a playlist.", "Bu bağlantı bir oynatma listesine ait.")}
                   </span>
                   <button
                     type="button"
@@ -815,7 +816,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     className="tk-btn-accent h-7 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <ListMusic className="w-3.5 h-3.5" />
-                    <span>Tüm Listeyi Yükle</span>
+                    <span>{tx("Load Whole Playlist", "Tüm Listeyi Yükle")}</span>
                   </button>
                 </div>
               )}
@@ -833,7 +834,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 }`}
               >
                 <Headphones className="w-3.5 h-3.5" />
-                <span>Müzik / Ses</span>
+                <span>{tx("Music / Audio", "Müzik / Ses")}</span>
               </button>
               <button
                 type="button"
@@ -855,7 +856,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   onChange={(e) => setEmbedThumb(e.target.checked)}
                   className="accent-white w-3.5 h-3.5"
                 />
-                <span>Kapak Resmi</span>
+                <span>{tx("Cover Art", "Kapak Resmi")}</span>
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -864,7 +865,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   onChange={(e) => setEmbedMeta(e.target.checked)}
                   className="accent-white w-3.5 h-3.5"
                 />
-                <span>Meta Veri</span>
+                <span>{tx("Metadata", "Meta Veri")}</span>
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -874,7 +875,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   className="accent-white w-3.5 h-3.5"
                 />
                 <span>
-                  {mode === "audio" ? "Altyazı / Sözlerle İndir (.lrc/.srt)" : "Altyazı ile İndir"}
+                  {mode === "audio" ? tx("Download with Subtitles / Lyrics (.lrc/.srt)", "Altyazı / Sözlerle İndir (.lrc/.srt)") : tx("Download with Subtitles", "Altyazı ile İndir")}
                 </span>
               </label>
             </div>
@@ -905,7 +906,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-slate-400">Çözünürlük</span>
+                <span className="text-xs text-slate-400">{tx("Resolution", "Çözünürlük")}</span>
                 <div className="flex items-center gap-1">
                   {(["mp4", "mkv", "webm"] as const).map((c) => (
                     <button
@@ -948,7 +949,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <div className="p-3.5 rounded-xl bg-black/25 border border-white/[0.07] space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                   <Crop className="w-3.5 h-3.5" style={{ color: "var(--tk-primary)" }} />
-                  <span>En-Boy Oranı (FFmpeg)</span>
+                  <span>{tx("Aspect Ratio (FFmpeg)", "En-Boy Oranı (FFmpeg)")}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {ASPECT_RATIO_OPTIONS.map((opt) => (
@@ -991,7 +992,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
                 {aspectRatio !== "original" && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] text-slate-400 mr-1">Sığdırma:</span>
+                    <span className="text-[11px] text-slate-400 mr-1">{tx("Fit:", "Sığdırma:")}</span>
                     {FIT_MODES.map((fm) => (
                       <button
                         key={fm.id}
@@ -1016,7 +1017,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                   <Subtitles className="w-3.5 h-3.5" style={{ color: "var(--tk-secondary)" }} />
-                  <span>YouTube Altyazıları</span>
+                  <span>{tx("YouTube Subtitles", "YouTube Altyazıları")}</span>
                 </span>
                 {mediaInfo.subtitles.length > 0 && (
                   <label className="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
@@ -1026,14 +1027,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       onChange={(e) => setShowAutoSubs(e.target.checked)}
                       className="accent-white w-3 h-3"
                     />
-                    <span>Otomatik altyazılar</span>
+                    <span>{tx("Automatic subtitles", "Otomatik altyazılar")}</span>
                   </label>
                 )}
               </div>
 
               {visibleSubtitles.length === 0 ? (
                 <p className="text-[11px] text-slate-500">
-                  Resmi altyazı yok — otomatik altyazıları açmak için kutuyu işaretleyebilirsin.
+                  {tx("There are no official subtitles. Tick the box to use the automatic ones.", "Resmi altyazı yok — otomatik altyazıları açmak için kutuyu işaretleyebilirsin.")}
                 </p>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
@@ -1050,7 +1051,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       const key = `${s.lang}:${s.isAuto ? "1" : "0"}`;
                       return (
                         <option key={key} value={key}>
-                          {s.name} ({s.lang}) {s.isAuto ? "· Oto" : "· Resmi"}
+                          {s.name} ({s.lang}) {s.isAuto ? tx("· Auto", "· Oto") : tx("· Official", "· Resmi")}
                         </option>
                       );
                     })}
@@ -1082,7 +1083,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     ) : (
                       <Download className="w-3.5 h-3.5" />
                     )}
-                    <span>İndir</span>
+                    <span>{tx("Download", "İndir")}</span>
                   </button>
 
                   <button
@@ -1092,7 +1093,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     className="tk-btn-accent h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Oku & Düzenle</span>
+                    <span>{tx("Read & Edit", "Oku & Düzenle")}</span>
                   </button>
                 </div>
               )}
@@ -1106,7 +1107,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         type="text"
                         value={subSearchTerm}
                         onChange={(e) => setSubSearchTerm(e.target.value)}
-                        placeholder="Metinde ara..."
+                        placeholder={tx("Search in the text...", "Metinde ara...")}
                         className="tk-input w-full h-8 pl-8 pr-16 rounded-lg text-xs"
                       />
                       {subSearchTerm.trim() && (
@@ -1119,12 +1120,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       type="button"
                       onClick={() => {
                         navigator.clipboard?.writeText(subContent);
-                        onNotify("success", "Kopyalandı", "Panoya kopyalandı.");
+                        onNotify("success", tx("Copied", "Kopyalandı"), tx("Copied to the clipboard.", "Panoya kopyalandı."));
                       }}
                       className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Kopyala</span>
+                      <span>{tx("Copy", "Kopyala")}</span>
                     </button>
                     <button
                       type="button"
@@ -1132,7 +1133,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5" />
-                      <span>Kaydet</span>
+                      <span>{tx("Save", "Kaydet")}</span>
                     </button>
                     <button
                       type="button"
@@ -1159,11 +1160,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-3 text-xs">
                   <span className="font-semibold text-white">
-                    {Object.values(selectedEntries).filter(Boolean).length} / {mediaInfo.entries.length} seçili
+                    {Object.values(selectedEntries).filter(Boolean).length} / {mediaInfo.entries.length}{tx(" selected", " seçili")}
                   </span>
                   <label
                     className="flex items-center gap-1.5 text-slate-300 cursor-pointer"
-                    title="Daha önce indirdiğin parçaları otomatik olarak seçimden çıkarır"
+                    title={tx("Unticks the tracks you have already downloaded", "Daha önce indirdiğin parçaları otomatik olarak seçimden çıkarır")}
                   >
                     <input
                       type="checkbox"
@@ -1174,7 +1175,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       }}
                       className="accent-white w-3.5 h-3.5"
                     />
-                    <span>Sadece eksikleri indir</span>
+                    <span>{tx("Download only missing ones", "Sadece eksikleri indir")}</span>
                   </label>
                   <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
                     <input
@@ -1183,7 +1184,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       onChange={(e) => setCreatePlaylistFolder(e.target.checked)}
                       className="accent-white w-3.5 h-3.5"
                     />
-                    <span>Ayrı klasör & Çalma Listesi</span>
+                    <span>{tx("Own folder & Playlist", "Ayrı klasör & Çalma Listesi")}</span>
                   </label>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -1191,7 +1192,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     type="text"
                     value={playlistFilter}
                     onChange={(e) => setPlaylistFilter(e.target.value)}
-                    placeholder="Filtrele..."
+                    placeholder={tx("Filter...", "Filtrele...")}
                     className="tk-input h-7 px-2.5 rounded-lg text-xs"
                   />
                   <button
@@ -1203,14 +1204,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     }}
                     className="text-slate-300 hover:text-white cursor-pointer"
                   >
-                    Tümü
+                    {tx("All", "Tümü")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedEntries({})}
                     className="text-slate-500 hover:text-white cursor-pointer"
                   >
-                    Temizle
+                    {tx("Clear", "Temizle")}
                   </button>
                 </div>
               </div>
@@ -1218,20 +1219,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               {(syncChecking || syncCounts.have > 0 || syncCounts.queued > 0) && (
                 <div className="flex flex-wrap items-center gap-2 text-[11px] px-2.5 py-2 rounded-lg bg-black/25 border border-white/[0.07]">
                   {syncChecking ? (
-                    <span className="text-slate-400">Klasördeki dosyalarla karşılaştırılıyor...</span>
+                    <span className="text-slate-400">{tx("Comparing with the files in the folder...", "Klasördeki dosyalarla karşılaştırılıyor...")}</span>
                   ) : (
                     <>
-                      <span className="text-emerald-300">{syncCounts.have} parça zaten indirilmiş</span>
+                      <span className="text-emerald-300">{syncCounts.have}{tx(" tracks already downloaded", " parça zaten indirilmiş")}</span>
                       {syncCounts.queued > 0 && (
-                        <span className="text-amber-300">· {syncCounts.queued} kuyrukta</span>
+                        <span className="text-amber-300">· {syncCounts.queued}{tx(" in the queue", " kuyrukta")}</span>
                       )}
-                      <span className="text-white font-semibold">· {syncCounts.missing} eksik</span>
+                      <span className="text-white font-semibold">· {syncCounts.missing}{tx(" missing", " eksik")}</span>
                       <button
                         type="button"
                         onClick={selectOnlyMissing}
                         className="ml-auto text-slate-300 hover:text-white underline cursor-pointer"
                       >
-                        Sadece eksikleri seç
+                        {tx("Select only missing ones", "Sadece eksikleri seç")}
                       </button>
                     </>
                   )}
@@ -1278,12 +1279,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                           title={syncMap[key]?.filePath || ""}
                           className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 shrink-0"
                         >
-                          İndirilmiş
+                          {tx("Downloaded", "İndirilmiş")}
                         </span>
                       )}
                       {sync === "queued" && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 shrink-0">
-                          Kuyrukta
+                          {tx("In Queue", "Kuyrukta")}
                         </span>
                       )}
                       <span className="text-[11px] font-mono text-slate-500 shrink-0">
@@ -1301,14 +1302,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     onClick={() => setVisibleEntryLimit((n) => n + 250)}
                     className="tk-btn-ghost h-8 px-3.5 rounded-lg text-xs cursor-pointer"
                   >
-                    +250 Şarkı Daha Göster ({filteredEntries.length - visibleEntryLimit} kaldı)
+                    {tx("Show 250 More Songs (", "+250 Şarkı Daha Göster (")}{filteredEntries.length - visibleEntryLimit}{tx(" left)", " kaldı)")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setVisibleEntryLimit(filteredEntries.length)}
                     className="tk-btn-accent h-8 px-3.5 rounded-lg text-xs cursor-pointer"
                   >
-                    Tümünü Göster ({filteredEntries.length})
+                    {tx("Show All (", "Tümünü Göster (")}{filteredEntries.length})
                   </button>
                 </div>
               )}
@@ -1329,10 +1330,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               {queuing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
               <span>
                 {mediaInfo.isPlaylist
-                  ? "Seçilenleri Sırayla İndir"
+                  ? tx("Download Selected in Order", "Seçilenleri Sırayla İndir")
                   : mode === "audio"
-                    ? "Müziği İndir"
-                    : "Videoyu İndir"}
+                    ? tx("Download Music", "Müziği İndir")
+                    : tx("Download Video", "Videoyu İndir")}
               </span>
             </button>
           </div>
@@ -1343,7 +1344,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {!loading && searchResults.length > 0 && (
         <section className="space-y-3">
           <p className="text-xs font-semibold text-slate-400">
-            Arama Sonuçları ({searchResults.length})
+            {tx("Search Results (", "Arama Sonuçları (")}{searchResults.length})
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
             {searchResults.map((item) => (
@@ -1415,7 +1416,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       className="tk-btn-primary py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <Download className="w-3 h-3" />
-                      <span>İndir</span>
+                      <span>{tx("Download", "İndir")}</span>
                     </button>
                   </div>
                 </div>

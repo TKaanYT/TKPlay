@@ -17,6 +17,7 @@ import { api } from "../api";
 import { GrowingList } from "./GrowingList";
 import type { LibraryItem, Playlist } from "../types";
 import { formatBytes, formatDuration } from "../utils";
+import { tx } from "../i18n";
 
 interface LibraryViewProps {
   items: LibraryItem[];
@@ -68,7 +69,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       const list = await api.getPlaylistItems(pl.id);
       setPlaylistItems(list);
     } catch (err) {
-      onNotify("error", "Liste Hatası", String(err));
+      onNotify("error", tx("Playlist Error", "Liste Hatası"), String(err));
     }
   };
 
@@ -80,9 +81,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       setNewPlaylistName("");
       setShowNewPlaylist(false);
       await onRefreshPlaylists();
-      onNotify("success", "Liste Oluşturuldu", `"${newPlaylistName.trim()}" çalma listesi eklendi.`);
+      onNotify("success", tx("Playlist Created", "Liste Oluşturuldu"), tx(`The playlist "${newPlaylistName.trim()}" was added.`, `"${newPlaylistName.trim()}" çalma listesi eklendi.`));
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -95,7 +96,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         setPlaylistItems(list);
       }
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -108,9 +109,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         const list = await api.getPlaylistItems(selectedPlaylist.id);
         setPlaylistItems(list);
       }
-      onNotify("info", "Kaldırıldı", `"${item.title}" kütüphaneden kaldırıldı (diskteki dosya korundu).`);
+      onNotify("info", tx("Removed", "Kaldırıldı"), tx(`"${item.title}" was removed from the library (the file stays on your disk).`, `"${item.title}" kütüphaneden kaldırıldı (diskteki dosya korundu).`));
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -119,9 +120,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       await api.addToPlaylist(playlistId, libraryId);
       setAddMenuFor(null);
       await onRefreshPlaylists();
-      onNotify("success", "Listeye Eklendi", "Parça seçilen çalma listesine eklendi.");
+      onNotify("success", tx("Added to Playlist", "Listeye Eklendi"), tx("The track was added to the playlist.", "Parça seçilen çalma listesine eklendi."));
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -133,9 +134,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         setPlaylistItems([]);
       }
       await onRefreshPlaylists();
-      onNotify("info", "Liste Silindi", `"${pl.name}" çalma listesi silindi.`);
+      onNotify("info", tx("Playlist Deleted", "Liste Silindi"), tx(`The playlist "${pl.name}" was deleted.`, `"${pl.name}" çalma listesi silindi.`));
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -150,13 +151,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               onClick={() => setSelectedPlaylist(null)}
               className="tk-btn-ghost px-3 py-1.5 rounded-xl text-xs cursor-pointer"
             >
-              ← Tüm Kütüphane
+              {tx("← Whole Library", "← Tüm Kütüphane")}
             </button>
           )}
           <p className="text-xs text-slate-400">
             {selectedPlaylist
-              ? `${selectedPlaylist.name} · ${playlistItems.length} parça`
-              : `${items.length} çevrimdışı medya · ${playlists.length} çalma listesi`}
+              ? tx(`${selectedPlaylist.name} · ${playlistItems.length} tracks`, `${selectedPlaylist.name} · ${playlistItems.length} parça`)
+              : tx(`${items.length} offline media · ${playlists.length} playlists`, `${items.length} çevrimdışı medya · ${playlists.length} çalma listesi`)}
           </p>
         </div>
 
@@ -168,7 +169,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               className="tk-btn-primary px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Tümünü Oynat ({filtered.length})</span>
+              <span>{tx("Play All (", "Tümünü Oynat (")}{filtered.length})</span>
             </button>
           )}
           <button
@@ -177,7 +178,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             className="tk-btn-accent px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Yeni Liste</span>
+            <span>{tx("New Playlist", "Yeni Liste")}</span>
           </button>
         </div>
       </div>
@@ -192,14 +193,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             type="text"
             value={newPlaylistName}
             onChange={(e) => setNewPlaylistName(e.target.value)}
-            placeholder="Çalma listesi adı (örn: Tempest Favorileri)..."
+            placeholder={tx("Playlist name (e.g. Tempest Favorites)...", "Çalma listesi adı (örn: Tempest Favorileri)...")}
             className="flex-1 min-w-52 h-10 px-3.5 rounded-xl bg-slate-950/90 border border-cyan-500/25 focus:border-cyan-400 text-sm text-white outline-none"
           />
           <button
             type="submit"
             className="rimuru-btn h-10 px-5 rounded-xl text-xs font-semibold text-white cursor-pointer"
           >
-            Oluştur
+            {tx("Create", "Oluştur")}
           </button>
           <button
             type="button"
@@ -216,7 +217,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <div className="space-y-2.5">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-cyan-300/80 flex items-center gap-1.5">
             <ListMusic className="w-3.5 h-3.5" />
-            <span>Çalma Listelerin</span>
+            <span>{tx("Your Playlists", "Çalma Listelerin")}</span>
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {playlists.map((pl) => (
@@ -240,7 +241,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <p className="text-sm font-semibold text-white truncate group-hover:text-cyan-200 transition-colors">
                     {pl.name}
                   </p>
-                  <p className="text-xs text-slate-400">{pl.itemCount} parça</p>
+                  <p className="text-xs text-slate-400">{pl.itemCount}{tx(" tracks", " parça")}</p>
                 </div>
                 <button
                   type="button"
@@ -248,7 +249,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     e.stopPropagation();
                     handleDeletePlaylist(pl);
                   }}
-                  title="Listeyi Sil"
+                  title={tx("Delete Playlist", "Listeyi Sil")}
                   className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition-all"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -264,10 +265,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <div className="inline-flex p-1 rounded-2xl bg-slate-950/80 border border-cyan-500/20">
           {(
             [
-              { id: "all", label: "Tümü" },
-              { id: "audio", label: "Müzikler" },
-              { id: "video", label: "Videolar" },
-              { id: "favorites", label: "Favoriler" },
+              { id: "all", label: tx("All", "Tümü") },
+              { id: "audio", label: tx("Music", "Müzikler") },
+              { id: "video", label: tx("Videos", "Videolar") },
+              { id: "favorites", label: tx("Favorites", "Favoriler") },
             ] as const
           ).map((tab) => (
             <button
@@ -291,7 +292,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Kütüphanede ara..."
+            placeholder={tx("Search the library...", "Kütüphanede ara...")}
             className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-950/80 border border-cyan-500/20 focus:border-cyan-400 text-xs text-white outline-none"
           />
         </div>
@@ -301,9 +302,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {filtered.length === 0 ? (
         <div className="tempest-glass rounded-3xl p-12 text-center space-y-2">
           <Headphones className="w-10 h-10 text-cyan-400/60 mx-auto" />
-          <h3 className="text-base font-semibold text-white">Kütüphane Boş</h3>
+          <h3 className="text-base font-semibold text-white">{tx("The Library Is Empty", "Kütüphane Boş")}</h3>
           <p className="text-xs text-slate-400">
-            İndirdiğiniz tüm müzik ve videolar burada otomatik olarak arşivlenir ve internet olmadan oynatılabilir.
+            {tx("Everything you download is collected here and plays without the internet.", "İndirdiğiniz tüm müzik ve videolar burada otomatik olarak arşivlenir ve internet olmadan oynatılabilir.")}
           </p>
         </div>
       ) : (
@@ -370,7 +371,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onPlayItem(item, filtered)}
-                  title="Oynat"
+                  title={tx("Play", "Oynat")}
                   className="p-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
@@ -378,7 +379,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleToggleFav(item.id)}
-                  title="Favori"
+                  title={tx("Favorite", "Favori")}
                   className={`p-2 rounded-xl cursor-pointer transition-colors ${
                     item.isFavorite
                       ? "bg-amber-400/20 text-amber-300"
@@ -394,7 +395,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       onClick={() =>
                         setAddMenuFor((prev) => (prev === item.id ? null : item.id))
                       }
-                      title="Çalma Listesine Ekle"
+                      title={tx("Add to Playlist", "Çalma Listesine Ekle")}
                       className="p-2 rounded-xl bg-slate-900/70 text-slate-400 hover:text-cyan-200 cursor-pointer"
                     >
                       <ListPlus className="w-4 h-4" />
@@ -418,7 +419,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => api.revealInFolder(item.filePath)}
-                  title="Klasörde Göster"
+                  title={tx("Show in Folder", "Klasörde Göster")}
                   className="p-2 rounded-xl bg-slate-900/70 text-slate-400 hover:text-cyan-200 cursor-pointer"
                 >
                   <FolderOpen className="w-4 h-4" />
@@ -426,7 +427,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDelete(item)}
-                  title="Kütüphaneden Kaldır"
+                  title={tx("Remove from Library", "Kütüphaneden Kaldır")}
                   className="p-2 rounded-xl bg-slate-900/70 text-slate-400 hover:text-rose-300 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />

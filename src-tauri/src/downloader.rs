@@ -1,3 +1,4 @@
+use crate::i18n::pick;
 use crate::db::Database;
 use crate::engine::{
     append_cookies_arg, append_js_runtime_arg, configure_command, ensure_yt_dlp,
@@ -149,7 +150,7 @@ impl DownloadManager {
                 if matches!(t.status.as_str(), "queued" | "downloading" | "merging") {
                     t.status = "paused".into();
                     t.speed = "-".into();
-                    t.eta = "Duraklatıldı".into();
+                    t.eta = tx!("Paused", "Duraklatıldı");
                 }
             }
         }
@@ -159,8 +160,8 @@ impl DownloadManager {
         Ok(self.snapshot().await)
     }
 
-    /// Çalışan indirmeyi durdurur ve kaydını listeden alır. Böylece hemen ardından yeniden başlatılan
-    /// aynı görev, eski çalışmanın kapanışından etkilenmez.
+    /// Stops a running download and takes its record off the list, so the same task can be restarted
+    /// right away without being affected by the old run shutting down.
     async fn cancel_runs(&self, which: impl Fn(&str) -> bool) {
         self.cancels.write().await.retain(|id, tx| {
             let stop = which(id);
@@ -171,7 +172,7 @@ impl DownloadManager {
         });
     }
 
-    /// Başarısız görevi ilk isteğiyle (liste, klasör, kalite, altyazı dahil) yeniden kuyruğa alır.
+    /// Puts a failed task back in the queue with its first request (playlist, folder, quality and subtitles included).
     pub async fn retry_task(
         self: &Arc<Self>,
         app: AppHandle,
@@ -184,7 +185,7 @@ impl DownloadManager {
             let task = tasks
                 .iter_mut()
                 .find(|t| t.id == task_id && t.status == "failed")
-                .ok_or_else(|| "Yeniden denenecek görev bulunamadı.".to_string())?;
+                .ok_or_else(|| tx!("The download to retry wasn't found.", "Yeniden denenecek görev bulunamadı."))?;
             task.status = if paused { "paused" } else { "queued" }.into();
             task.error_message = None;
             task.progress = 0.0;
@@ -247,11 +248,10 @@ impl DownloadManager {
         req: DownloadRequest,
     ) -> Result<DownloadTask, String> {
         if !req.url.starts_with("http://") && !req.url.starts_with("https://") {
-            return Err("İndirme bağlantısı http:// veya https:// ile başlamalı.".into());
+            return Err(tx!("The download link must start with http:// or https://.", "İndirme bağlantısı http:// veya https:// ile başlamalı."));
         }
         let _yt_dlp = ensure_yt_dlp(&app).await.ok_or_else(|| {
-            "yt-dlp motoru bulunamadı. Lütfen Ayarlar'dan motoru indirip tekrar deneyin."
-                .to_string()
+            tx!("The yt-dlp engine wasn't found. Download it in Settings and try again.", "yt-dlp motoru bulunamadı. Lütfen Ayarlar'dan motoru indirip tekrar deneyin.")
         })?;
 
         let is_paused = self.global_paused.load(Ordering::SeqCst);
@@ -268,7 +268,7 @@ impl DownloadManager {
             status: if is_paused { "paused" } else { "queued" }.into(),
             progress: 0.0,
             speed: "-".into(),
-            eta: if is_paused { "Duraklatıldı" } else { "-" }.into(),
+            eta: if is_paused { pick("Paused", "Duraklatıldı") } else { "-" }.into(),
             total_size: "-".into(),
             file_path: None,
             error_message: None,
@@ -306,7 +306,7 @@ impl DownloadManager {
                     break;
                 }
 
-                // İptal anahtarı durumla aynı anda kaydedilir: duraklatma ikisinin arasına giremez.
+                // The cancel key is saved together with the state: a pause can't slip in between.
                 let next = {
                     let mut tasks = this.tasks.write().await;
                     if let Some(t) = tasks.iter_mut().find(|t| t.status == "queued") {
@@ -376,7 +376,7 @@ impl DownloadManager {
             None => {
                 update_task_inner(&self.tasks, &app, &task_id, |t| {
                     t.status = "failed".into();
-                    t.error_message = Some("yt-dlp motoru bulunamadı.".into());
+                    t.error_message = Some(tx!("The yt-dlp engine wasn't found.", "yt-dlp motoru bulunamadı."));
                 })
                 .await;
                 return;
@@ -407,7 +407,7 @@ impl DownloadManager {
         if let Err(e) = tokio::fs::create_dir_all(&output_dir).await {
             update_task_inner(&self.tasks, &app, &task_id, |t| {
                 t.status = "failed".into();
-                t.error_message = Some(format!("İndirme klasörü oluşturulamadı: {e}"));
+                t.error_message = Some(tx!("Couldn't create the download folder: {e}", "İndirme klasörü oluşturulamadı: {e}"));
             })
             .await;
             return;
@@ -416,15 +416,15 @@ impl DownloadManager {
         let mut attempt = 0u32;
         let mut last_error = String::new();
         let mut final_file: Option<String> = None;
-        // YouTube altyazı isteğine sık sık 429 (çok fazla istek) döner; bu durumda medya
-        // altyazısız indirilir, altyazı sonra ayrıca (hata sayılmadan) denenir.
+        // YouTube often answers subtitle requests with 429 (too many requests); then the media is
+        // downloaded without subtitles, and they are tried separately later (not counted as an error).
         let mut skip_subs = false;
         let mut use_fallback_client = false;
         let mut use_system_certs = false;
 
         while attempt <= max_retries {
             if *cancel_rx.borrow() {
-                return; // Duraklatıldı ya da silindi; durumu bunu yapan komut zaten yazdı.
+                return; // Paused or deleted; the command that did it has already written the state.
             }
 
             let attempt_req = if skip_subs {
@@ -474,8 +474,8 @@ impl DownloadManager {
                         continue;
                     }
                     if req.download_subtitles && !skip_subs && is_subtitle_failure(&err) {
-                        // Medya sorunsuz; yalnızca altyazı alınamadı. Hemen altyazısız dene,
-                        // bu deneme hakkından sayılmaz.
+                        // The media is fine, only the subtitles failed. Try again without them right away;
+                        // this doesn't use up a retry.
                         skip_subs = true;
                         last_error = err;
                         continue;
@@ -496,7 +496,7 @@ impl DownloadManager {
         }
 
         if let (true, Some(media)) = (skip_subs, final_file.clone()) {
-            // Altyazıyı arka planda ayrıca dene; başarısız olursa indirme yine başarılı sayılır.
+            // Try the subtitles separately in the background; if that fails, the download still counts as successful.
             let (yt, ff, url, cookies) = (
                 yt_dlp.clone(),
                 ffmpeg.clone(),
@@ -523,7 +523,7 @@ impl DownloadManager {
                         t.status = "merging".into();
                         t.progress = 99.0;
                         t.speed = "FFmpeg".into();
-                        t.eta = "En-Boy Oranı Dönüştürülüyor...".into();
+                        t.eta = tx!("Changing the aspect ratio...", "En-Boy Oranı Dönüştürülüyor...");
                     })
                     .await;
 
@@ -583,7 +583,7 @@ impl DownloadManager {
                 added_at: Utc::now().to_rfc3339(),
             };
 
-            // Dosya zaten kayıtlıysa eski kaydın kimliği geçerlidir; listeye o eklenmeli.
+            // If the file is already saved, the old record's id is the valid one, so that goes into the playlist.
             if let Ok(id) = db.upsert_library_item(&lib_item) {
                 lib_item.id = id;
             }
@@ -612,9 +612,9 @@ impl DownloadManager {
     }
 }
 
-/// Aynı başlıklı farklı videolar birbirinin dosyasına yazmasın diye indirme sürerken dosya adına eklenen etiket.
-/// Bağlantı ve biçimden üretilir: duraklat/devam et aynı yarım dosyayı bulur, aynı bağlantının
-/// aynı anda inen MP3'ü ile videosu ise birbirinin dosyalarına dokunmaz.
+/// A tag added to the file name while downloading, so different videos with the same title don't write to each other's file.
+/// Made from the link and the format: pause/resume finds the same partial file, while the MP3 and the
+/// video of the same link, downloading together, don't touch each other's files.
 fn download_tag(req: &DownloadRequest) -> String {
     let key = format!(
         "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
@@ -623,8 +623,8 @@ fn download_tag(req: &DownloadRequest) -> String {
     format!(".tk{:08x}", crc32fast::hash(key.as_bytes()))
 }
 
-/// Biten dosyadan (ve yanındaki altyazılardan) etiketi kaldırır. Aynı adda başka bir şarkı varsa onu korur,
-/// yenisine "(1)" ekler; aynı bağlantı yeniden indirildiyse eskisinin yerine geçer.
+/// Removes the tag from the finished file (and the subtitles next to it). Keeps another song with the same name and
+/// adds "(1)" to the new one; if the same link was downloaded again, it replaces the old file.
 fn finalize_file_name(path: &str, tag: &str, same_download: impl Fn(&str) -> bool) -> String {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -643,7 +643,7 @@ fn finalize_file_name(path: &str, tag: &str, same_download: impl Fn(&str) -> boo
         target = unique_download_path(dir, &clean);
     }
     if std::fs::rename(media, &target).is_err() {
-        // Eski dosya şu an çalıyor olabilir: yenisini ayrı adla kaydet.
+        // The old file may be playing right now: save the new one under another name.
         target = unique_download_path(dir, &clean);
         if std::fs::rename(media, &target).is_err() {
             return path.to_string();
@@ -678,7 +678,7 @@ pub fn sanitize_folder_name(raw: &str) -> String {
         .collect();
     let trimmed = cleaned.trim().trim_end_matches('.');
     if trimmed.is_empty() {
-        "Liste".to_string()
+        tx!("Playlist", "Liste")
     } else {
         trimmed.to_string()
     }
@@ -706,7 +706,7 @@ async fn update_task_inner<F>(
     }
 }
 
-/// Süreç kapanırken gelen son satırlar, bu arada duraklatılmış görevi yeniden "indiriliyor" göstermesin.
+/// Keeps the last lines of a closing process from showing a task that was paused meanwhile as "downloading".
 async fn update_running_task<F>(
     tasks: &Arc<RwLock<Vec<DownloadTask>>>,
     app: &AppHandle,
@@ -738,7 +738,7 @@ async fn read_lossy_line<R: tokio::io::AsyncRead + Unpin>(
     Ok(Some(s))
 }
 
-/// yt-dlp çıktısı yalnızca altyazı indirilemediği için mi başarısız oldu?
+/// Did yt-dlp fail only because the subtitles couldn't be downloaded?
 fn is_subtitle_failure(err: &str) -> bool {
     let lower = err.to_ascii_lowercase();
     lower.contains("unable to download video subtitles")
@@ -746,7 +746,7 @@ fn is_subtitle_failure(err: &str) -> bool {
         || (lower.contains("subtitles") && lower.contains("429"))
 }
 
-/// Medya indirildikten sonra altyazıyı ayrı ve sessiz bir adımda dener.
+/// Tries the subtitles in a separate, silent step after the media is downloaded.
 async fn fetch_subtitles_only(
     yt_dlp: &Path,
     ffmpeg: Option<&Path>,
@@ -767,7 +767,7 @@ async fn fetch_subtitles_only(
         "--write-subs".into(),
         "--write-auto-subs".into(),
         "--sub-langs".into(),
-        "tr,en,ja".into(),
+        pick("en,tr,ja", "tr,en,ja").into(),
         "--convert-subs".into(),
         "srt".into(),
         "--sleep-subtitles".into(),
@@ -869,8 +869,8 @@ async fn run_single_attempt(
         args.extend(SYSTEM_CERT_ARGS.map(String::from));
     }
     if use_fallback_client {
-        // "android" istemcisi YouTube'da artık yalnızca görsel döndürüyor; varsayılan
-        // istemcilere ek olarak mobil web istemcisi denenir.
+        // YouTube's "android" client now returns only images; the mobile web client is tried
+        // in addition to the default clients.
         args.push("--extractor-args".into());
         args.push("youtube:player_client=default,mweb".into());
     }
@@ -904,7 +904,7 @@ async fn run_single_attempt(
             args.push("--write-subs".into());
             args.push("--write-auto-subs".into());
             args.push("--sub-langs".into());
-            args.push("tr,en,ja".into());
+            args.push(pick("en,tr,ja", "tr,en,ja").into());
             args.push("--convert-subs".into());
             args.push("srt".into());
         }
@@ -938,7 +938,7 @@ async fn run_single_attempt(
             args.push("--write-subs".into());
             args.push("--write-auto-subs".into());
             args.push("--sub-langs".into());
-            args.push("tr,en,ja".into());
+            args.push(pick("en,tr,ja", "tr,en,ja").into());
             args.push("--convert-subs".into());
             args.push("srt".into());
         }
@@ -960,16 +960,16 @@ async fn run_single_attempt(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("İndirme işlemi başlatılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't start the download: {e}", "İndirme işlemi başlatılamadı: {e}"))?;
 
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| "stdout alınamadı".to_string())?;
+        .ok_or_else(|| tx!("Couldn't read stdout", "stdout alınamadı"))?;
     let stderr = child
         .stderr
         .take()
-        .ok_or_else(|| "stderr alınamadı".to_string())?;
+        .ok_or_else(|| tx!("Couldn't read stderr", "stderr alınamadı"))?;
 
     let mut stdout_reader = BufReader::new(stdout);
     let tasks_err = tasks.clone();
@@ -998,7 +998,7 @@ async fn run_single_attempt(
             _ = cancel_rx.changed() => {
                 if *cancel_rx.borrow() {
                     let _ = child.kill().await;
-                    return Err("İndirme durduruldu.".into());
+                    return Err(tx!("The download was stopped.", "İndirme durduruldu."));
                 }
             }
             line_res = read_lossy_line(&mut stdout_reader, &mut stdout_buf) => {
@@ -1024,13 +1024,13 @@ async fn run_single_attempt(
     let status = child
         .wait()
         .await
-        .map_err(|e| format!("İndirme süreci beklenemedi: {e}"))?;
+        .map_err(|e| tx!("The download process was interrupted: {e}", "İndirme süreci beklenemedi: {e}"))?;
     let stderr_text = stderr_handle.await.unwrap_or_default();
 
     if !status.success() {
         let _ = tokio::fs::remove_file(&path_out_file).await;
         return Err(if stderr_text.trim().is_empty() {
-            format!("İndirme başarısız (Çıkış kodu: {:?})", status.code())
+            tx!("The download failed (exit code: {:?})", "İndirme başarısız (Çıkış kodu: {:?})", status.code())
         } else {
             stderr_text
         });
@@ -1057,7 +1057,7 @@ async fn run_single_attempt(
         return Ok(found);
     }
 
-    Err("İndirme tamamlandı ancak çıktı dosyası yolu doğrulanamadı.".into())
+    Err(tx!("The download finished, but the saved file couldn't be found.", "İndirme tamamlandı ancak çıktı dosyası yolu doğrulanamadı."))
 }
 
 fn find_tagged_file(output_dir: &str, tag: &str, ext: &str) -> Option<String> {
@@ -1147,7 +1147,7 @@ async fn transcode_aspect_ratio(
         .args(&args)
         .output()
         .await
-        .map_err(|e| format!("En-boy oranı dönüştürme başlatılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't start changing the aspect ratio: {e}", "En-boy oranı dönüştürme başlatılamadı: {e}"))?;
 
     if !output.status.success() {
         let mut fallback_args = vec![
@@ -1182,12 +1182,12 @@ async fn transcode_aspect_ratio(
             .args(&fallback_args)
             .output()
             .await
-            .map_err(|e| format!("En-boy oranı dönüştürme hatası: {e}"))?;
+            .map_err(|e| tx!("Error while changing the aspect ratio: {e}", "En-boy oranı dönüştürme hatası: {e}"))?;
         if !out2.status.success() {
             let _ = tokio::fs::remove_file(&tmp_out).await;
             let err_s = String::from_utf8_lossy(&out2.stderr);
-            return Err(format!(
-                "En-boy oranı dönüştürme başarısız: {}",
+            return Err(tx!(
+                "Changing the aspect ratio failed: {}", "En-boy oranı dönüştürme başarısız: {}",
                 err_s.lines().last().unwrap_or("")
             ));
         }
@@ -1195,7 +1195,7 @@ async fn transcode_aspect_ratio(
 
     tokio::fs::rename(&tmp_out, &in_p)
         .await
-        .map_err(|e| format!("Dönüştürülen video kaydedilemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't save the converted video: {e}", "Dönüştürülen video kaydedilemedi: {e}"))?;
 
     Ok(in_p.to_string_lossy().to_string())
 }
@@ -1216,7 +1216,7 @@ async fn handle_progress_line(
             t.status = "merging".into();
             t.progress = 99.0;
             t.speed = "FFmpeg".into();
-            t.eta = "Birleştiriliyor...".into();
+            t.eta = tx!("Merging...", "Birleştiriliyor...");
         })
         .await;
         return true;
@@ -1301,7 +1301,7 @@ mod tests {
             .unwrap()
         };
         let (url_a, url_b) = ("https://x/a", "https://x/b");
-        // Aynı bağlantının sesi ile videosu aynı anda inerken yan dosyaları karışmasın.
+        // Keeps the side files apart when the audio and video of the same link download together.
         assert_ne!(download_tag(&request(url_a, "audio")), download_tag(&request(url_a, "video")));
         let finish = |url: &str, body: &str, owner: &str| {
             let tag = download_tag(&request(url, "audio"));
@@ -1318,7 +1318,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "A");
         assert_eq!(std::fs::read_to_string(dir.join("Şarkı 100% (1).tr.srt")).unwrap(), "B");
 
-        // Aynı bağlantı yeniden indirilince eskisinin yerine geçer.
+        // When the same link is downloaded again, it replaces the old one.
         assert_eq!(finish(url_a, "A2", url_a), a);
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "A2");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);

@@ -11,6 +11,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { AppSettings } from "../types";
+import { percent, tx } from "../i18n";
 
 type SinkMediaEl = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
 
@@ -96,13 +97,13 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
       setDevices(
         inputs.map((d, idx) => ({
           deviceId: d.deviceId,
-          label: d.label || `Mikrofon ${idx + 1}`,
+          label: d.label || tx(`Microphone ${idx + 1}`, `Mikrofon ${idx + 1}`),
         }))
       );
       setOutputDevices(
         outputs.map((d, idx) => ({
           deviceId: d.deviceId,
-          label: d.label || `Ses Çıkışı ${idx + 1}`,
+          label: d.label || tx(`Audio Output ${idx + 1}`, `Ses Çıkışı ${idx + 1}`),
         }))
       );
     } catch {
@@ -166,16 +167,16 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
       s.getTracks().forEach((t) => t.stop());
       await refreshDevices();
-      onNotify("success", "Mikrofon İzni Verildi", "Tüm ses giriş cihazları listelendi.");
+      onNotify("success", tx("Microphone Allowed", "Mikrofon İzni Verildi"), tx("All audio input devices are listed.", "Tüm ses giriş cihazları listelendi."));
     } catch (err) {
-      onNotify("error", "Mikrofon İzni Alınamadı", String(err));
+      onNotify("error", tx("Microphone Not Allowed", "Mikrofon İzni Alınamadı"), String(err));
     }
   };
 
   const startTest = async (overrideDeviceId?: string) => {
     stopTest();
     if (!navigator.mediaDevices?.getUserMedia) {
-      onNotify("error", "Desteklenmiyor", "Bu ortamda mikrofon testi desteklenmiyor.");
+      onNotify("error", tx("Not Supported", "Desteklenmiyor"), tx("The microphone test isn't supported here.", "Bu ortamda mikrofon testi desteklenmiyor."));
       return;
     }
 
@@ -248,7 +249,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
       rafRef.current = requestAnimationFrame(tick);
     } catch (err) {
       stopTest();
-      onNotify("error", "Mikrofon Testi Başlatılamadı", String(err));
+      onNotify("error", tx("Couldn't Start Microphone Test", "Mikrofon Testi Başlatılamadı"), String(err));
     }
   };
 
@@ -264,12 +265,12 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
   const peakPct = ((peakDb + 60) / 60) * 100;
 
   const levelStatus = !testing
-    ? { label: "Test kapalı", color: "text-slate-400" }
+    ? { label: tx("The test is off", "Test kapalı"), color: "text-slate-400" }
     : currentDb > -2
-      ? { label: "Çok Yüksek (Clipping)", color: "text-rose-300" }
+      ? { label: tx("Too Loud (Clipping)", "Çok Yüksek (Clipping)"), color: "text-rose-300" }
       : currentDb >= settings.micThresholdDb
-        ? { label: "İdeal Seviye · Shazam için hazır", color: "text-emerald-300" }
-        : { label: "Çok Sessiz · Eşik altında", color: "text-amber-300" };
+        ? { label: tx("Ideal Level · Ready for Shazam", "İdeal Seviye · Shazam için hazır"), color: "text-emerald-300" }
+        : { label: tx("Too Quiet · Below the threshold", "Çok Sessiz · Eşik altında"), color: "text-amber-300" };
 
   const resolvedOutputId = (() => {
     if (!settings.audioOutputDeviceId && !settings.audioOutputLabel) return "";
@@ -301,7 +302,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
               d.deviceId !== "default" &&
               d.deviceId !== "communications"
           )
-          .map((d, idx) => ({ deviceId: d.deviceId, label: d.label || `Ses Çıkışı ${idx + 1}` }));
+          .map((d, idx) => ({ deviceId: d.deviceId, label: d.label || tx(`Audio Output ${idx + 1}`, `Ses Çıkışı ${idx + 1}`) }));
 
     const preferred =
       list.find((d) => /tkplay/i.test(d.label)) ||
@@ -314,14 +315,14 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
       });
       onNotify(
         "success",
-        "Wave Link Kanalı Seçildi",
-        `Ses çıkışı "${preferred.label}" olarak ayarlandı.`
+        tx("Wave Link Channel Selected", "Wave Link Kanalı Seçildi"),
+        tx(`Audio output set to "${preferred.label}".`, `Ses çıkışı "${preferred.label}" olarak ayarlandı.`)
       );
     } else {
       onNotify(
         "info",
-        "Wave Link Kanalı Bulunamadı",
-        "Önce Elgato Wave Link içinde 'TKPlay' adında bir sanal kanal oluşturun veya listeden cihaz seçin."
+        tx("Wave Link Channel Not Found", "Wave Link Kanalı Bulunamadı"),
+        tx("First create a virtual channel named 'TKPlay' in Elgato Wave Link, or choose a device from the list.", "Önce Elgato Wave Link içinde 'TKPlay' adında bir sanal kanal oluşturun veya listeden cihaz seçin.")
       );
     }
   };
@@ -347,8 +348,8 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
       cleanup();
       onNotify(
         "error",
-        "Test Sesi Çalınamadı",
-        err instanceof Error ? err.message : "Seçilen ses çıkış cihazına yönlendirilemedi."
+        tx("Couldn't Play Test Sound", "Test Sesi Çalınamadı"),
+        err instanceof Error ? err.message : tx("The sound couldn't be sent to the selected output device.", "Seçilen ses çıkış cihazına yönlendirilemedi.")
       );
     }
   };
@@ -361,13 +362,11 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <Volume2 className="w-4 h-4 text-cyan-300" />
-              <span>Ses Çıkış Cihazı (Wave Link / Hoparlör)</span>
+              <span>{tx("Audio Output Device (Wave Link / Speaker)", "Ses Çıkış Cihazı (Wave Link / Hoparlör)")}</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              WebView2 sesi alt süreçten (msedgewebview2.exe) çıktığı için Wave Link &quot;Apps&quot;
-              sekmesinde TKPlay (Unavailable) görünebilir. Sesi doğrudan sanal kanala yönlendirmek
-              için buradan <span className="text-cyan-200">TKPlay (Elgato Virtual Audio)</span>{" "}
-              veya hedef hoparlörü seçin.
+              {tx("WebView2 plays sound from a child process (msedgewebview2.exe), so TKPlay may show as (Unavailable) in Wave Link's \"Apps\" tab. To send the sound straight to a virtual channel, choose ", "WebView2 sesi alt süreçten (msedgewebview2.exe) çıktığı için Wave Link \"Apps\" sekmesinde TKPlay (Unavailable) görünebilir. Sesi doğrudan sanal kanala yönlendirmek için buradan ")}<span className="text-cyan-200">TKPlay (Elgato Virtual Audio)</span>{" "}
+              {tx("or your speaker here.", "veya hedef hoparlörü seçin.")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -377,7 +376,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
               className="tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer border border-cyan-400/30 text-cyan-200"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Wave Link Otomatik Seç</span>
+              <span>{tx("Auto-Select Wave Link", "Wave Link Otomatik Seç")}</span>
             </button>
             <button
               type="button"
@@ -386,19 +385,19 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
               className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Volume2 className="w-3.5 h-3.5" />
-              <span>{testingOutput ? "Çalınıyor..." : "Test Sesi Çal"}</span>
+              <span>{testingOutput ? tx("Playing...", "Çalınıyor...") : tx("Play Test Sound", "Test Sesi Çal")}</span>
             </button>
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-300">Çıkış Cihazı</label>
+          <label className="text-xs font-medium text-slate-300">{tx("Output Device", "Çıkış Cihazı")}</label>
           <select
             value={resolvedOutputId}
             onChange={(e) => handleOutputChange(e.target.value)}
             className="tk-input w-full h-10 rounded-xl px-3 text-xs bg-slate-950/90 text-white"
           >
-            <option value="">Sistem Varsayılan Çıkışı</option>
+            <option value="">{tx("System Default Output", "Sistem Varsayılan Çıkışı")}</option>
             {outputDevices.map((d) => (
               <option key={d.deviceId} value={d.deviceId}>
                 {d.label}
@@ -412,10 +411,10 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
         <div>
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <Mic className="w-4 h-4 text-cyan-300" />
-            <span>Mikrofon Seçimi & Ses Seviyesi Önizleme</span>
+            <span>{tx("Microphone & Level Preview", "Mikrofon Seçimi & Ses Seviyesi Önizleme")}</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Shazam (Müzik Bul) için kullanılacak mikrofonu seçin ve Discord tarzı canlı dB ölçer ile test edin.
+            {tx("Choose the microphone for Shazam (Music Finder) and test it with the live level meter.", "Shazam (Müzik Bul) için kullanılacak mikrofonu seçin ve Discord tarzı canlı dB ölçer ile test edin.")}
           </p>
         </div>
 
@@ -425,34 +424,34 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
           className="tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Cihazları Yenile</span>
+          <span>{tx("Refresh Devices", "Cihazları Yenile")}</span>
         </button>
       </div>
 
       {needsPermission && (
         <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-amber-200">
-            Cihaz isimlerini görmek için mikrofon erişim izni gerekiyor.
+            {tx("Allow microphone access to see the device names.", "Cihaz isimlerini görmek için mikrofon erişim izni gerekiyor.")}
           </p>
           <button
             type="button"
             onClick={() => void requestMicPermission()}
             className="tk-btn-primary h-8 px-3 rounded-lg text-xs cursor-pointer"
           >
-            Mikrofon İznini Al ve Cihazları Göster
+            {tx("Allow Microphone and Show Devices", "Mikrofon İznini Al ve Cihazları Göster")}
           </button>
         </div>
       )}
 
       {/* Device Dropdown */}
       <div className="space-y-1.5">
-        <label className="text-xs font-medium text-slate-300">Giriş Cihazı (Mikrofon)</label>
+        <label className="text-xs font-medium text-slate-300">{tx("Input Device (Microphone)", "Giriş Cihazı (Mikrofon)")}</label>
         <select
           value={settings.micDeviceId}
           onChange={(e) => handleDeviceChange(e.target.value)}
           className="tk-input w-full h-10 rounded-xl px-3 text-xs bg-slate-950/90 text-white"
         >
-          <option value="">Sistem Varsayılan Mikrofonu</option>
+          <option value="">{tx("System Default Microphone", "Sistem Varsayılan Mikrofonu")}</option>
           {devices.map((d) => (
             <option key={d.deviceId} value={d.deviceId}>
               {d.label}
@@ -467,10 +466,10 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-slate-200 flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5 text-cyan-300" />
-              Giriş Kazancı (Gain)
+              {tx("Input Gain", "Giriş Kazancı (Gain)")}
             </span>
             <span className="font-mono text-cyan-300">
-              %{Math.round(settings.micGain * 100)} (
+              {percent(settings.micGain * 100)} (
               {settings.micGain >= 1 ? "+" : ""}
               {(20 * Math.log10(settings.micGain)).toFixed(1)} dB)
             </span>
@@ -485,7 +484,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
             className="w-full accent-cyan-400 cursor-pointer"
           />
           <p className="text-[11px] text-slate-500">
-            Mikrofonunuz uzaktaysa veya sesi düşükse kazancı artırabilirsiniz.
+            {tx("Raise the gain if your microphone is far away or quiet.", "Mikrofonunuz uzaktaysa veya sesi düşükse kazancı artırabilirsiniz.")}
           </p>
         </div>
 
@@ -493,7 +492,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-slate-200 flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5 text-amber-300" />
-              Duyarlılık Eşiği
+              {tx("Sensitivity Threshold", "Duyarlılık Eşiği")}
             </span>
             <span className="font-mono text-amber-300">{settings.micThresholdDb.toFixed(0)} dB</span>
           </div>
@@ -507,7 +506,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
             className="w-full accent-amber-400 cursor-pointer"
           />
           <p className="text-[11px] text-slate-500">
-            Çubuk bu işaretin üzerine çıktığında ses tanıma için yeterli seviyededir.
+            {tx("When the bar goes above this mark, the sound is loud enough to be recognized.", "Çubuk bu işaretin üzerine çıktığında ses tanıma için yeterli seviyededir.")}
           </p>
         </div>
       </div>
@@ -528,12 +527,12 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
               {testing ? (
                 <>
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Testi Durdur</span>
+                  <span>{tx("Stop Test", "Testi Durdur")}</span>
                 </>
               ) : (
                 <>
                   <Mic className="w-3.5 h-3.5" />
-                  <span>Mikrofonu Test Et</span>
+                  <span>{tx("Test Microphone", "Mikrofonu Test Et")}</span>
                 </>
               )}
             </button>
@@ -546,7 +545,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
                   ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-200"
                   : "bg-white/[0.03] border-white/10 text-slate-400 hover:text-white"
               }`}
-              title="Kulaklık takılı değilken yankı yapabilir"
+              title={tx("May echo if you aren't wearing headphones", "Kulaklık takılı değilken yankı yapabilir")}
             >
               {monitorAudio ? (
                 <Volume2 className="w-3.5 h-3.5" />
@@ -554,7 +553,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
                 <VolumeX className="w-3.5 h-3.5" />
               )}
               <Headphones className="w-3.5 h-3.5" />
-              <span>Kendi Sesini Duy</span>
+              <span>{tx("Hear Yourself", "Kendi Sesini Duy")}</span>
             </button>
           </div>
 
@@ -564,7 +563,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
               {testing ? `${currentDb.toFixed(1)} dB` : "-- dB"}
             </span>
             <span className="text-slate-400">
-              Tepe: {testing ? `${peakDb.toFixed(1)} dB` : "--"}
+              {tx("Peak: ", "Tepe: ")}{testing ? `${peakDb.toFixed(1)} dB` : "--"}
             </span>
           </div>
         </div>
@@ -599,7 +598,7 @@ export const MicrophoneSettingsPanel: React.FC<MicrophoneSettingsPanelProps> = (
           <div
             className="absolute top-0 bottom-3 w-0.5 bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.9)] pointer-events-none"
             style={{ left: `${Math.max(0, Math.min(100, thresholdPct))}%` }}
-            title={`Eşik: ${settings.micThresholdDb} dB`}
+            title={tx(`Threshold: ${settings.micThresholdDb} dB`, `Eşik: ${settings.micThresholdDb} dB`)}
           />
 
           {/* Peak Hold Marker */}

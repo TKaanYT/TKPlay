@@ -1,7 +1,8 @@
-//! Tanınan parçanın videoda kullanım riskini herkese açık kaynaklardan tahmin eder.
-//! YouTube'un Content ID politikaları herkese açık değildir; sonuç bu yüzden kanıta
-//! dayalı bir tahmindir, kesin hüküm değildir.
+//! Estimates how risky the recognized track is to use in a video, from public sources.
+//! YouTube's Content ID policies are not public, so the result is an estimate based on
+//! evidence, not a final verdict.
 
+use crate::i18n::pick;
 use crate::lyrics::html_tag_regex;
 use crate::shazam::RecognizedTrack;
 use crate::youtube_fast::innertube_raw;
@@ -12,13 +13,13 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
-    /// Hak sahibi kullanıma izin veriyor.
+    /// The owner allows use.
     Allowed,
-    /// İzin var ama ticari kullanım (para kazanma) hariç.
+    /// Allowed, except for commercial use (earning money).
     AllowedNonCommercial,
-    /// Büyük olasılıkla Content ID talebi: video kalır, gelir hak sahibine gider.
+    /// Probably a Content ID claim: the video stays up, the earnings go to the owner.
     Claim,
-    /// Engelleme / telif ihlali riski yüksek.
+    /// High risk of blocking or a copyright strike.
     Block,
     Unknown,
 }
@@ -44,20 +45,20 @@ pub struct CopyrightReport {
     pub track: RecognizedTrack,
     pub level: Level,
     pub evidence: Vec<Evidence>,
-    /// İzin koşulu olarak video açıklamasına yapıştırılacak atıf metni.
+    /// Credit text to paste into the video description as a condition of use.
     pub credit_text: Option<String>,
 }
 
 #[derive(Debug, Default)]
 struct Signals {
-    /// Yapım şirketi / dağıtımcı bulundu.
+    /// A record label or distributor was found.
     commercial: bool,
     major: bool,
     permitted: bool,
     non_commercial: bool,
     denied: bool,
     third_party_uploads: usize,
-    /// YouTube araması yanıt verdi (yanıt yoksa "yükleme yok" kanıt sayılmaz).
+    /// YouTube search answered (without an answer, "no uploads" is not evidence).
     search_ok: bool,
 }
 
@@ -79,7 +80,7 @@ fn decide(s: &Signals) -> Level {
     }
 }
 
-/// Küçük harf, sade Latin ve yalnızca harf/rakam: "Şımarık (Live)" -> "simarik live".
+/// Lowercase, plain Latin, letters and digits only: "Şımarık (Live)" -> "simarik live".
 fn fold(s: &str) -> String {
     let mapped: String = s
         .to_lowercase()
@@ -102,7 +103,7 @@ fn fold(s: &str) -> String {
     mapped.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// İki metin de `fold` edilmiş olmalı; tam kelime sınırında arar.
+/// Both texts must already be `fold`ed; matches whole words only.
 fn has_phrase(hay: &str, needle: &str) -> bool {
     !needle.is_empty() && format!(" {hay} ").contains(&format!(" {needle} "))
 }
@@ -116,7 +117,7 @@ const VARIANT_WORDS: [&str; 12] = [
     "acoustic", "mashup", "hardstyle", "reverb",
 ];
 
-/// Remix/cover/canlı sürümün izni orijinal kaydı bağlamaz; aynı sürüm olmalı.
+/// Permission for a remix, cover or live version doesn't cover the original recording; the version must match.
 fn same_song(track_title: &str, candidate: &str) -> bool {
     let base = track_title.split(['(', '[']).next().unwrap_or("");
     let base = if fold(base).is_empty() { track_title } else { base };
@@ -153,13 +154,13 @@ const MAJORS: [&str; 28] = [
 
 #[derive(Debug, Default, PartialEq)]
 struct Terms {
-    /// İzni gösteren özgün satır.
+    /// The original line that shows the permission.
     permission: Option<String>,
     non_commercial: bool,
     denied: Option<String>,
 }
 
-/// Hak sahibinin kendi açıklamasındaki kullanım koşullarını okur.
+/// Reads the terms of use in the owner's own description.
 fn read_terms(description: &str) -> Terms {
     const ALLOW: [&str; 15] = [
         "free to use", "free for use", "creative commons", "cc by", "cc0", "you can use this song",
@@ -171,14 +172,14 @@ fn read_terms(description: &str) -> Terms {
         "not free to use", "not copyright free", "do not use this", "dont use this",
         "you cannot use", "you can not use", "you may not use", "without permission",
         "without my permission", "not allowed to use", "izinsiz kullan",
-        // Müziği videoya eşlemek uyarlama sayılır; ND (türev yok) lisansı buna izin vermez.
+        // Syncing music to a video counts as an adaptation; an ND (no derivatives) license doesn't allow it.
         "cc by nd", "cc by nc nd", "no derivatives", "noderivatives",
     ];
     const NON_COMMERCIAL: [&str; 7] = [
         "non commercial", "noncommercial", "cc by nc", "personal use only", "non profit",
         "not for commercial", "do not monetize",
     ];
-    // Bu satırlar parçadan değil görselden ya da sponsor müzik kütüphanesinden söz eder.
+    // These lines are about the artwork or a sponsoring music library, not about the track.
     const OFF_TOPIC: [&str; 13] = [
         "image", "photo", "picture", "artwork", "footage", "wallpaper", "font", "epidemic",
         "artlist", "uppbeat", "soundstripe", "sound effects", "template",
@@ -192,7 +193,7 @@ fn read_terms(description: &str) -> Terms {
         }
         let quote = || line.trim().chars().take(180).collect::<String>();
         if has_any(&f, &DENY) {
-            // "İzinsiz yeniden yükleme" yasağı parçanın videoda kullanımını kısıtlamaz.
+            // A ban on "reuploading without permission" doesn't restrict using the track in a video.
             if terms.denied.is_none() && !f.contains("upload") {
                 terms.denied = Some(quote());
             }
@@ -204,7 +205,7 @@ fn read_terms(description: &str) -> Terms {
     terms
 }
 
-/// "Provided to YouTube by X" ve "℗ 2019 Y" satırları: dağıtımcı ve kayıt sahibi.
+/// The "Provided to YouTube by X" and "℗ 2019 Y" lines: distributor and rights holder.
 fn read_owner(description: &str) -> (Option<String>, Option<String>) {
     let mut provider = None;
     let mut holder = None;
@@ -250,7 +251,7 @@ impl Upload {
         format!("https://www.youtube.com/watch?v={}", self.id)
     }
 
-    /// "Sanatçı - Topic" ve "Release - Topic" kanallarını YouTube kendisi üretir.
+    /// YouTube itself creates the "Artist - Topic" and "Release - Topic" channels.
     fn auto_generated(&self) -> bool {
         self.owner.ends_with(" - Topic")
     }
@@ -295,8 +296,8 @@ struct OpenLicense {
     url: String,
 }
 
-/// Wikimedia Commons yalnızca serbest lisanslı dosya barındırır; sanatçı ve parça birebir
-/// eşleşmeli. `Err`: servis yanıt vermedi (kayıt yok demek değildir).
+/// Wikimedia Commons only hosts freely licensed files; the artist and track must match
+/// exactly. `Err`: the service didn't answer (that doesn't mean there is no record).
 async fn find_open_license(
     track: &RecognizedTrack,
     artists: &[String],
@@ -307,7 +308,7 @@ async fn find_open_license(
         .build()
         .map_err(|_| ())?;
     let search = format!("{} {}", track.title, track.artist);
-    // Commons araması yoğunken sık sık "too busy" döndürür; kısa aralıkla yeniden denenir.
+    // Commons search often returns "too busy" under load; it is retried after a short pause.
     for attempt in 0..4 {
         if attempt > 0 {
             tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -400,11 +401,11 @@ pub async fn analyze(track: RecognizedTrack) -> CopyrightReport {
     }
     uploads.retain(|u| same_song(&track.title, &u.title));
 
-    // Plak şirketinin kendi kanalı da hak sahibidir (ör. NoCopyrightSounds).
+    // A record label's own channel is a rights holder too (e.g. NoCopyrightSounds).
     owners.push("nocopyrightsounds".into());
     owners.extend(track.label.as_deref().map(fold));
 
-    // Resmî yükleme önce, YouTube'un otomatik ürettiği "Topic" kaydı sonra: en çok 5 açıklama.
+    // Official upload first, then YouTube's automatic "Topic" record: at most 5 descriptions.
     let candidates: Vec<&Upload> = uploads
         .iter()
         .filter(|u| u.owned_by(&owners))
@@ -437,7 +438,7 @@ pub async fn analyze(track: RecognizedTrack) -> CopyrightReport {
             signals.denied = true;
             push(
                 Tone::Bad,
-                format!("{} kullanımı kısıtlıyor: “{quote}”", up.owner),
+                tx!("{} restricts use: “{quote}”", "{} kullanımı kısıtlıyor: “{quote}”", up.owner),
                 Some(up.url()),
             );
         } else if let (Some(quote), None) = (terms.permission, &permission) {
@@ -450,7 +451,7 @@ pub async fn analyze(track: RecognizedTrack) -> CopyrightReport {
         signals.permitted = true;
         push(
             Tone::Good,
-            format!("{owner} kullanıma izin veriyor: “{quote}”"),
+            tx!("{owner} allows use: “{quote}”", "{owner} kullanıma izin veriyor: “{quote}”"),
             Some(url.clone()),
         );
     }
@@ -458,13 +459,13 @@ pub async fn analyze(track: RecognizedTrack) -> CopyrightReport {
         signals.permitted = true;
         push(
             Tone::Good,
-            format!("Açık lisans kaydı (Wikimedia Commons): {}", lic.name),
+            tx!("Open license record (Wikimedia Commons): {}", "Açık lisans kaydı (Wikimedia Commons): {}", lic.name),
             Some(lic.url.clone()),
         );
     } else if open.is_err() && permission.is_none() {
         push(
             Tone::Info,
-            "Açık lisans veritabanı yanıt vermedi; o kontrol yapılamadı, tekrar dene.".into(),
+            tx!("The open license database didn't answer, so that check couldn't be done. Try again.", "Açık lisans veritabanı yanıt vermedi; o kontrol yapılamadı, tekrar dene."),
             None,
         );
     }
@@ -475,10 +476,10 @@ pub async fn analyze(track: RecognizedTrack) -> CopyrightReport {
         rights.truncate(4);
         push(
             if signals.major { Tone::Bad } else { Tone::Info },
-            format!(
-                "Kayıt sahibi / dağıtımcı: {}{}",
+            tx!(
+                "Rights holder / distributor: {}{}", "Kayıt sahibi / dağıtımcı: {}{}",
                 rights.join(" · "),
-                if signals.major { " (büyük plak şirketi)" } else { "" }
+                if signals.major { pick(" (major record label)", " (büyük plak şirketi)") } else { "" }
             ),
             rights_url,
         );
@@ -495,14 +496,14 @@ pub async fn analyze(track: RecognizedTrack) -> CopyrightReport {
     if !signals.search_ok {
         push(
             Tone::Info,
-            "YouTube araması yanıt vermedi; sonuç eksik olabilir, tekrar dene.".into(),
+            tx!("YouTube search didn't answer; the result may be incomplete. Try again.", "YouTube araması yanıt vermedi; sonuç eksik olabilir, tekrar dene."),
             None,
         );
     } else if others.len() >= 2 {
         push(
             Tone::Info,
-            format!(
-                "En az {} başka kanalda bu parçayı içeren video yayında; büyük olasılıkla tamamen engellenmiyor.",
+            tx!(
+                "Videos with this track are online on at least {} other channels, so it is probably not fully blocked.", "En az {} başka kanalda bu parçayı içeren video yayında; büyük olasılıkla tamamen engellenmiyor.",
                 others.len()
             ),
             Some(format!(
@@ -566,7 +567,7 @@ mod tests {
         let reupload = read_terms("Free to use with credit.\nDo not reupload without permission.");
         assert!(reupload.permission.is_some() && reupload.denied.is_none());
         assert!(read_terms("This song is not free to use.").denied.is_some());
-        // Telif reddi, ücretsiz indirme ve sponsor satırları izin değildir.
+        // Copyright disclaimers, free downloads and sponsor lines are not permission.
         for s in [
             "No copyright infringement intended",
             "FREE DOWNLOAD: soundcloud.com/x",
@@ -615,11 +616,11 @@ mod tests {
         let major = || Signals { commercial: true, major: true, ..base() };
         assert_eq!(decide(&Signals { permitted: true, third_party_uploads: 5, ..major() }), Level::Claim);
         assert_eq!(decide(&major()), Level::Block);
-        // Arama başarısızsa "başka yükleme yok" sonucu çıkarılamaz.
+        // If the search failed, "no other uploads" can't be concluded.
         assert_eq!(decide(&Signals { search_ok: false, ..major() }), Level::Claim);
     }
 
-    /// İnternet gerekir: cargo test live_ -- --ignored
+    /// Needs the internet: cargo test live_ -- --ignored
     #[tokio::test]
     #[ignore]
     async fn live_known_songs() {
@@ -638,7 +639,7 @@ mod tests {
         }
     }
 
-    /// Canlı uçtan uca deneme: TKPLAY_FILES="a.mp3|b.mp3" cargo test live_ -- --ignored --nocapture
+    /// Live end-to-end try: TKPLAY_FILES="a.mp3|b.mp3" cargo test live_ -- --ignored --nocapture
     #[tokio::test]
     #[ignore]
     async fn live_analyze_files() {

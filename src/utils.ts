@@ -1,3 +1,5 @@
+import { tx } from "./i18n";
+
 export function isLikelyUrl(input: string): boolean {
   const s = input.trim();
   if (!s) return false;
@@ -31,7 +33,7 @@ export const MEDIA_EXTENSIONS = [
   "mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "mp4", "mkv", "webm", "mov", "avi",
 ];
 
-/** Sırayı karıştırır; çalan parça başta kalır ki kalan tüm parçalar birer kez çalsın. */
+/** Shuffles the queue; the playing track stays first so every remaining track plays once. */
 export function shuffleTracks<T extends { id: string }>(tracks: T[], currentId?: string): T[] {
   const currentIdx = tracks.findIndex((t) => t.id === currentId);
   const rest = tracks.filter((_, i) => i !== currentIdx);
@@ -43,7 +45,7 @@ export function shuffleTracks<T extends { id: string }>(tracks: T[], currentId?:
 }
 
 export function formatBytes(bytes?: number | null): string {
-  if (!bytes || bytes <= 0) return "Tahmini yok";
+  if (!bytes || bytes <= 0) return tx("No estimate", "Tahmini yok");
   const units = ["B", "KB", "MB", "GB"];
   let val = bytes;
   let i = 0;
@@ -56,13 +58,13 @@ export function formatBytes(bytes?: number | null): string {
 
 export function formatViews(views?: number | null): string {
   if (!views) return "";
-  if (views >= 1_000_000_000) return `${(views / 1_000_000_000).toFixed(1)}B izlenme`;
-  if (views >= 1_000_000) return `${(views / 1_000_000).toFixed(1)}M izlenme`;
-  if (views >= 1_000) return `${(views / 1_000).toFixed(1)}K izlenme`;
-  return `${views} izlenme`;
+  if (views >= 1_000_000_000) return tx(`${(views / 1_000_000_000).toFixed(1)}B views`, `${(views / 1_000_000_000).toFixed(1)}B izlenme`);
+  if (views >= 1_000_000) return tx(`${(views / 1_000_000).toFixed(1)}M views`, `${(views / 1_000_000).toFixed(1)}M izlenme`);
+  if (views >= 1_000) return tx(`${(views / 1_000).toFixed(1)}K views`, `${(views / 1_000).toFixed(1)}K izlenme`);
+  return tx(`${views} views`, `${views} izlenme`);
 }
 
-/** Türkçe karakterleri ve aksanları sadeleştirir: "Şarkı Çalış" -> "sarki calis". */
+/** Simplifies Turkish letters and accents: "Şarkı Çalış" -> "sarki calis". */
 export function foldText(value: string): string {
   return (value || "")
     .toLocaleLowerCase("tr")
@@ -77,8 +79,8 @@ export function foldText(value: string): string {
 }
 
 /**
- * Kelime sırası önemsiz arama: sorgudaki her kelime alanlardan birinde geçiyorsa eşleşir.
- * "tarkan simarik" hem "Tarkan - Şımarık" hem "Şımarık (Tarkan)" ile eşleşir.
+ * Search where word order doesn't matter: it matches if every word of the query is in one of the fields.
+ * "tarkan simarik" matches both "Tarkan - Şımarık" and "Şımarık (Tarkan)".
  */
 export function matchesSearch(query: string, ...fields: (string | null | undefined)[]): boolean {
   const tokens = foldText(query).split(/\s+/).filter(Boolean);

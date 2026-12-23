@@ -1,3 +1,4 @@
+use crate::i18n::{pick, turkish_rank};
 use crate::engine::{append_js_runtime_arg, ensure_yt_dlp, locate_ffmpeg, run_yt_dlp};
 use crate::models::{LyricCue, TrackLyrics};
 use regex::Regex;
@@ -99,6 +100,8 @@ pub fn clean_song_query(title: &str, artist: &str) -> String {
     let artist_clean = artist.trim();
     let ignore_artist = artist_clean.is_empty()
         || artist_clean.eq_ignore_ascii_case("yerel klasör")
+        || ["local folder", "local file", "local converter", "unknown", "unknown source", "unknown channel"]
+            .contains(&artist_clean.to_lowercase().as_str())
         || artist_clean.eq_ignore_ascii_case("bilinmeyen")
         || artist_clean.eq_ignore_ascii_case("bilinmeyen kaynak")
         || artist_clean.eq_ignore_ascii_case("bilinmeyen kanal")
@@ -466,6 +469,7 @@ pub fn find_local_sidecar_lyrics(file_path: &str) -> Option<TrackLyrics> {
     }
 
     // Priority 2: yt-dlp language sidecars like <stem>.tr.srt, <stem>.en.srt, <stem>.tr.vtt
+    let tr = turkish_rank();
     if let Ok(rd) = std::fs::read_dir(parent) {
         let prefix = format!("{stem}.");
         for entry in rd.flatten() {
@@ -489,11 +493,11 @@ pub fn find_local_sidecar_lyrics(file_path: &str) -> Option<TrackLyrics> {
             let lang = fname
                 .strip_prefix(&prefix)
                 .and_then(|rest| rest.split('.').next())
-                .unwrap_or("altyazı")
+                .unwrap_or(pick("subtitles", "altyazı"))
                 .to_string();
             let prio = match lang.as_str() {
-                "tr" => 3,
-                "en" => 4,
+                "tr" => 3 + tr,
+                "en" => 4 - tr,
                 "ja" => 5,
                 _ => 6,
             };
@@ -633,7 +637,7 @@ pub async fn fetch_from_lrclib(query: &str, duration: Option<f64>) -> Option<Tra
             return Some(TrackLyrics {
                 source: "lrclib".into(),
                 synced: true,
-                language: "Senkron Söz".into(),
+                language: tx!("Synced Lyrics", "Senkron Söz"),
                 raw_lrc: synced,
                 cues,
                 saved_path: None,
@@ -656,7 +660,7 @@ pub async fn fetch_from_lrclib(query: &str, duration: Option<f64>) -> Option<Tra
             return Some(TrackLyrics {
                 source: "lrclib".into(),
                 synced: false,
-                language: "Şarkı Sözü".into(),
+                language: tx!("Lyrics", "Şarkı Sözü"),
                 raw_lrc: plain,
                 cues,
                 saved_path: None,
@@ -685,7 +689,7 @@ pub async fn fetch_from_youtube_subs(app: &AppHandle, url: &str) -> Option<Track
         "--write-subs".into(),
         "--write-auto-subs".into(),
         "--sub-langs".into(),
-        "tr,en,ja,tr-orig,en-orig".into(),
+        pick("en,tr,ja,en-orig,tr-orig", "tr,en,ja,tr-orig,en-orig").into(),
         "--convert-subs".into(),
         "srt".into(),
         "--socket-timeout".into(),
@@ -704,6 +708,7 @@ pub async fn fetch_from_youtube_subs(app: &AppHandle, url: &str) -> Option<Track
     }
     let _ = run_yt_dlp(&yt_dlp, args, trimmed).await;
 
+    let tr = turkish_rank();
     let mut found: Vec<(i32, PathBuf, String)> = Vec::new();
     if let Ok(mut rd) = tokio::fs::read_dir(&tmp_dir).await {
         while let Ok(Some(entry)) = rd.next_entry().await {
@@ -720,9 +725,9 @@ pub async fn fetch_from_youtube_subs(app: &AppHandle, url: &str) -> Option<Track
                 continue;
             }
             let (prio, lang) = if fname.contains(".tr.") || fname.contains(".tr-") {
-                (0, "TR")
+                (tr, "TR")
             } else if fname.contains(".en.") || fname.contains(".en-") {
-                (1, "EN")
+                (1 - tr, "EN")
             } else if fname.contains(".ja.") {
                 (2, "JA")
             } else {
@@ -761,15 +766,15 @@ pub async fn save_sidecar_lrc(media_file_path: &str, raw_lrc: &str) -> Result<St
     let media = Path::new(media_file_path);
     let parent = media
         .parent()
-        .ok_or_else(|| "Geçersiz medya dosya yolu.".to_string())?;
+        .ok_or_else(|| tx!("Invalid media file path.", "Geçersiz medya dosya yolu."))?;
     let stem = media
         .file_stem()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| "Dosya adı okunamadı.".to_string())?;
+        .ok_or_else(|| tx!("Couldn't read the file name.", "Dosya adı okunamadı."))?;
     let lrc_path = parent.join(format!("{stem}.lrc"));
     tokio::fs::write(&lrc_path, raw_lrc.as_bytes())
         .await
-        .map_err(|e| format!("Altyazı (.lrc) kaydedilemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't save the lyrics (.lrc): {e}", "Altyazı (.lrc) kaydedilemedi: {e}"))?;
     Ok(lrc_path.to_string_lossy().to_string())
 }
 
@@ -821,7 +826,7 @@ pub async fn fetch_track_lyrics(
         }
     }
 
-    Err("Bu parça için senkronize şarkı sözü veya altyazı bulunamadı. Farklı bir arama kelimesiyle tekrar deneyebilirsin.".into())
+    Err(tx!("No synced lyrics or subtitles were found for this track. Try different search words.", "Bu parça için senkronize şarkı sözü veya altyazı bulunamadı. Farklı bir arama kelimesiyle tekrar deneyebilirsin."))
 }
 
 /// Called after downloading a track when `download_subtitles` is enabled.

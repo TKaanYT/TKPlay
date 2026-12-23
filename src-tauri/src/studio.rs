@@ -1,4 +1,5 @@
-//! Ses Stüdyosu: gürültü temizleme (DeepFilterNet), ses değiştirme, ekolayzer ve seviye.
+//! Sound Studio: noise removal (DeepFilterNet), voice changing, equalizer and level.
+use crate::i18n::pick;
 use crate::engine::{configure_command, locate_ffmpeg};
 use df::tract::{DfParams, DfTract, RuntimeParams};
 use ndarray::{Array2, ArrayView2};
@@ -13,7 +14,7 @@ use tokio::process::Command;
 
 const RATE: usize = 48_000;
 const BANDS: [f32; 7] = [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0];
-/// Ortalama konuşma tayfı, oktav bantları (Byrne ve ark. 1994, dB). Otomatik ekolayzerin hedefi.
+/// Average speech spectrum in octave bands (Byrne et al. 1994, dB). The automatic equalizer aims for it.
 const SPEECH_SPECTRUM: [f32; 7] = [61.3, 64.6, 66.4, 59.6, 54.7, 50.5, 48.6];
 const TARGET_LUFS: f32 = -16.0;
 
@@ -21,7 +22,7 @@ const TARGET_LUFS: f32 = -16.0;
 #[serde(rename_all = "camelCase")]
 pub struct StudioAnalysis {
     pub duration: f32,
-    /// Konuşma ile gürültü arasındaki fark (dB); düşükse kayıt gürültülü.
+    /// Difference between speech and noise (dB); a low value means a noisy recording.
     pub snr_db: f32,
     pub speech_db: f32,
     pub pitch_hz: Option<f32>,
@@ -33,9 +34,9 @@ pub struct StudioAnalysis {
 pub struct StudioParams {
     /// 0–100
     pub denoise: f32,
-    /// Yarım ton
+    /// Semitones
     pub pitch: f32,
-    /// Gırtlak/ağız yapısı (formant), yarım ton
+    /// Throat/mouth shape (formant), semitones
     pub formant: f32,
     pub eq: [f32; 7],
     pub level: bool,
@@ -56,7 +57,7 @@ pub fn work_dir(app: &AppHandle) -> PathBuf {
 }
 
 fn ffmpeg(app: &AppHandle) -> Result<PathBuf, String> {
-    locate_ffmpeg(app).ok_or_else(|| "Ses Stüdyosu için FFmpeg gerekli (Ayarlar > Motor).".into())
+    locate_ffmpeg(app).ok_or_else(|| tx!("The Sound Studio needs FFmpeg. To install it, run this in a terminal: winget install Gyan.FFmpeg", "Ses Stüdyosu için FFmpeg gerekli (Ayarlar > Motor)."))
 }
 
 async fn run_ffmpeg(ffmpeg: &Path, args: &[String]) -> Result<String, String> {
@@ -68,10 +69,10 @@ async fn run_ffmpeg(ffmpeg: &Path, args: &[String]) -> Result<String, String> {
         .stdin(Stdio::null())
         .output()
         .await
-        .map_err(|e| format!("FFmpeg çalıştırılamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't run FFmpeg: {e}", "FFmpeg çalıştırılamadı: {e}"))?;
     let log = String::from_utf8_lossy(&out.stderr).to_string();
     if !out.status.success() {
-        return Err(format!("FFmpeg hatası: {}", log.lines().last().unwrap_or("").trim()));
+        return Err(tx!("FFmpeg error: {}", "FFmpeg hatası: {}", log.lines().last().unwrap_or("").trim()));
     }
     Ok(log)
 }
@@ -94,28 +95,28 @@ fn read_hop(reader: &mut impl Read, samples: &mut [f32]) -> std::io::Result<()> 
     Ok(())
 }
 
-/// Mono kaydı temizler; çıktıda sol kanal özgün, sağ kanal temiz ses olur. Böylece temizleme
-/// oranı sonradan modeli yeniden çalıştırmadan değiştirilebilir.
+/// Cleans a mono recording; in the output the left channel is the original and the right one is clean. This way
+/// the amount of cleaning can be changed later without running the model again.
 fn denoise(dir: &Path, progress: impl Fn(f32)) -> Result<StudioAnalysis, String> {
-    let err = |e: &dyn std::fmt::Display| format!("Ses temizlenemedi: {e}");
+    let err = |e: &dyn std::fmt::Display| tx!("Couldn't clean the sound: {e}", "Ses temizlenemedi: {e}");
     let open = |name: &str| File::open(dir.join(name)).map(BufReader::new);
     let create = |name: &str| File::create(dir.join(name)).map(BufWriter::new);
 
-    // Kütüphane temiz sandığı karelerde adım atlıyor, bu da konuşmayı ~5 dB kısıyor; eşikler bunu kapatır.
+    // The library skips steps in frames it thinks are clean, which lowers speech by ~5 dB; these thresholds turn that off.
     let runtime = RuntimeParams::default_with_ch(1).with_thresholds(-100.0, 100.0, 100.0);
     let mut model = DfTract::new(DfParams::default(), &runtime).map_err(|e| err(&e))?;
     let hop = model.hop_size;
     let delay_hops = (model.fft_size - hop) / hop + model.lookahead;
 
-    // Sondaki eksik kare (<10 ms) atılır.
+    // The incomplete frame at the end (<10 ms) is dropped.
     let bytes = std::fs::metadata(dir.join("input.f32")).map_err(|e| err(&e))?.len();
     let hops = bytes as usize / 4 / hop;
     let total = hops * hop;
     if total < RATE / 2 {
-        return Err("Dosyada işlenecek kadar uzun ses bulunamadı.".into());
+        return Err(tx!("The file has no sound long enough to process.", "Dosyada işlenecek kadar uzun ses bulunamadı."));
     }
 
-    // 1. geçiş: temizle, her karenin seviyesini (dB) ve konuşma olasılığını topla.
+    // Pass 1: clean, and collect the level (dB) and speech probability of every frame.
     let mut reader = open("input.f32").map_err(|e| err(&e))?;
     let mut writer = create("clean.f32").map_err(|e| err(&e))?;
     let mut noisy = vec![0f32; hop];
@@ -146,10 +147,10 @@ fn denoise(dir: &Path, progress: impl Fn(f32)) -> Result<StudioAnalysis, String>
     levels.sort_by(f32::total_cmp);
     let loud = levels[hops * 95 / 100];
     if loud < -60.0 {
-        return Err("Kayıtta konuşma sesi bulunamadı.".into());
+        return Err(tx!("No speech was found in the recording.", "Kayıtta konuşma sesi bulunamadı."));
     }
 
-    // 2. geçiş: konuşma olmayan yerlerde kalan dip sesi kıs, özgün sesle birleştir, analiz et.
+    // Pass 2: lower the background left where there is no speech, mix with the original, analyze.
     let mut original = open("input.f32").map_err(|e| err(&e))?;
     let mut cleaned = open("clean.f32").map_err(|e| err(&e))?;
     let mut writer = create("voice.f32").map_err(|e| err(&e))?;
@@ -160,7 +161,7 @@ fn denoise(dir: &Path, progress: impl Fn(f32)) -> Result<StudioAnalysis, String>
     for i in 0..hops {
         read_hop(&mut original, &mut noisy).map_err(|e| err(&e))?;
         read_hop(&mut cleaned, &mut wet).map_err(|e| err(&e))?;
-        // Kelime başı kesilmesin diye 20 ms ileriye bakılır.
+        // Looks 20 ms ahead so the start of a word isn't cut.
         let open = frames[i..(i + 3).min(hops)]
             .iter()
             .any(|&(level, lsnr)| level > loud - 30.0 || lsnr > -5.0);
@@ -172,7 +173,7 @@ fn denoise(dir: &Path, progress: impl Fn(f32)) -> Result<StudioAnalysis, String>
             if is_voice {
                 voice_energy += f64::from(c).powi(2);
                 voice_count += 1;
-                // Analiz için 3 dakikalık konuşma yeter.
+                // 3 minutes of speech are enough for the analysis.
                 if voice.len() < RATE * 180 {
                     voice.push(c);
                 }
@@ -185,9 +186,9 @@ fn denoise(dir: &Path, progress: impl Fn(f32)) -> Result<StudioAnalysis, String>
 
     let speech_db = rms_db(voice_energy, voice_count);
     let snr_db = speech_db - rms_db(noise_energy, total);
-    // Yalnızca gürültü olan kayıtta kalan kırıntı konuşma sanılıp yükseltilmesin.
+    // In a recording that is only noise, the leftovers shouldn't be taken for speech and raised.
     if snr_db < -10.0 {
-        return Err("Kayıtta konuşma sesi bulunamadı.".into());
+        return Err(tx!("No speech was found in the recording.", "Kayıtta konuşma sesi bulunamadı."));
     }
     Ok(StudioAnalysis {
         duration: total as f32 / RATE as f32,
@@ -198,7 +199,7 @@ fn denoise(dir: &Path, progress: impl Fn(f32)) -> Result<StudioAnalysis, String>
     })
 }
 
-/// Konuşmacının temel frekansı (özilinti, karelerin ortancası).
+/// The speaker's base frequency (autocorrelation, median of the frames).
 fn detect_pitch(voice: &[f32]) -> Option<f32> {
     let low: Vec<f32> = voice.chunks_exact(6).map(|c| c.iter().sum::<f32>() / 6.0).collect();
     const R: usize = RATE / 6;
@@ -222,7 +223,7 @@ fn detect_pitch(voice: &[f32]) -> Option<f32> {
             if best < 0.7 {
                 return None;
             }
-            // Katlara kaymamak için en iyiye yakın ilk tepe seçilir.
+            // The first peak close to the best one is chosen, to avoid sliding to a multiple.
             let i = (1..corr.len() - 1)
                 .find(|&i| corr[i] > best * 0.9 && corr[i] >= corr[i - 1] && corr[i] >= corr[i + 1])?;
             Some(R as f32 / (i + min_lag) as f32)
@@ -235,7 +236,7 @@ fn detect_pitch(voice: &[f32]) -> Option<f32> {
     Some(found[found.len() / 2])
 }
 
-/// Sesin tınısını ortalama konuşma tayfına yarı yarıya yaklaştıran bant kazançları.
+/// Band gains that bring the voice halfway to the average speech spectrum.
 fn auto_eq(voice: &[f32]) -> [f32; 7] {
     const N: usize = 4096;
     let fft = FftPlanner::<f32>::new().plan_fft_forward(N);
@@ -260,7 +261,7 @@ fn auto_eq(voice: &[f32]) -> [f32; 7] {
     let mid = sorted[3];
     std::array::from_fn(|i| {
         let d = diff[i] - mid;
-        // Bant kayıtta hiç yoksa (telefon kaydı gibi) yükseltmek yalnızca hışırtı getirir.
+        // If a band isn't in the recording at all (like a phone call), raising it only adds hiss.
         if d > 25.0 {
             0.0
         } else {
@@ -275,7 +276,7 @@ fn filter_chain(p: &StudioParams, speech_db: f32) -> String {
     if wet > 0.0 {
         f.push("highpass=f=70".into());
     }
-    // İlk adım tonu ve formantı birlikte, ikincisi yalnızca tonu kaydırır.
+    // The first step shifts pitch and formant together, the second one only the pitch.
     let formant = p.formant.clamp(-12.0, 12.0);
     let rest = p.pitch.clamp(-12.0, 12.0) - formant;
     for (semitones, mode) in [(formant, "shifted"), (rest, "preserved")] {
@@ -363,9 +364,9 @@ async fn open_with(
     let _ = tokio::fs::remove_dir_all(dir).await;
     tokio::fs::create_dir_all(dir)
         .await
-        .map_err(|e| format!("Geçici klasör oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create a temporary folder: {e}", "Geçici klasör oluşturulamadı: {e}"))?;
     let input = dir.join("input.f32");
-    // shortcut: ses tek kanala indirilir, kanalları ayrı konuşmacı olan kayıtlar gerekirse ikiye çıkar.
+    // shortcut: the sound is mixed down to one channel; use two if recordings with a separate speaker per channel are needed.
     let mut decode = args(&["-i", file_path, "-vn", "-ac", "1", "-ar", "48000", "-f", "f32le"]);
     decode.push(input.to_string_lossy().to_string());
     run_ffmpeg(ffmpeg, &decode).await?;
@@ -394,7 +395,7 @@ pub async fn open(app: &AppHandle, file_path: &str) -> Result<StudioAnalysis, St
     Ok(analysis)
 }
 
-/// `params` yoksa işlenmemiş özgün ses verilir.
+/// Without `params`, the unprocessed original sound is returned.
 pub async fn preview(
     app: &AppHandle,
     params: Option<StudioParams>,
@@ -403,7 +404,7 @@ pub async fn preview(
 ) -> Result<String, String> {
     let ffmpeg = ffmpeg(app)?;
     let guard = SESSION.lock().await;
-    let session = guard.as_ref().ok_or("Önce bir ses dosyası aç.")?;
+    let session = guard.as_ref().ok_or(pick("Open an audio file first.", "Önce bir ses dosyası aç."))?;
     let dir = work_dir(app);
     let kind = if params.is_some() { "preview-" } else { "original-" };
     if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -419,12 +420,12 @@ pub async fn preview(
 pub async fn export(app: &AppHandle, params: StudioParams, out: &str) -> Result<(), String> {
     let ffmpeg = ffmpeg(app)?;
     let guard = SESSION.lock().await;
-    let session = guard.as_ref().ok_or("Önce bir ses dosyası aç.")?;
+    let session = guard.as_ref().ok_or(pick("Open an audio file first.", "Önce bir ses dosyası aç."))?;
     let out = Path::new(out);
     let same = std::fs::canonicalize(out)
         .is_ok_and(|o| std::fs::canonicalize(&session.source).is_ok_and(|s| s == o));
     if same {
-        return Err("Özgün kaydın üzerine yazılmaz. Başka bir ad seç.".into());
+        return Err(tx!("The original recording can't be overwritten. Choose another name.", "Özgün kaydın üzerine yazılmaz. Başka bir ad seç."));
     }
     render(&ffmpeg, &work_dir(app), session.speech_db, Some(&params), None, out).await
 }
@@ -470,7 +471,7 @@ mod tests {
         }
     }
 
-    /// TKPLAY_FILES="a.wav|b.mp3" TKPLAY_OUT=klasör cargo test live_studio -- --ignored --nocapture
+    /// TKPLAY_FILES="a.wav|b.mp3" TKPLAY_OUT=folder cargo test live_studio -- --ignored --nocapture
     #[tokio::test]
     #[ignore]
     async fn live_studio() {

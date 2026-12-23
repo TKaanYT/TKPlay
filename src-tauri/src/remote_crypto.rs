@@ -1,20 +1,21 @@
-//! TKPlay uzaktan kumanda şifrelemesi (protokol v2).
+//! Encryption for the TKPlay remote control (protocol v2).
 //!
-//! Masaüstü sunucusunun tarafıdır; ağ ve uygulama durumundan bağımsızdır.
+//! This is the desktop server's side; it doesn't depend on the network or the app state.
 //!
 //! Katmanlar:
-//! 1. **Bağlantı şifresi** — kullanıcı masaüstünde belirler. Diske şifre değil,
-//!    `w = Argon2id(şifre, tuz)` yazılır.
-//! 2. **Eşleşme (SPAKE2)** — telefon ve bilgisayar `w` ile parola doğrulamalı anahtar
-//!    değişimi yapar. Şifre ağdan geçmez; trafiği kaydeden biri şifreyi çevrimdışı deneme
-//!    yanılmayla bulamaz (her tahmin canlı bir deneme gerektirir, sunucu 5 hatada kilitler).
-//!    Her iki taraf da anahtarı onaylar (HMAC), ardından sunucu cihaza özel 256 bit
-//!    rastgele bir anahtarı bu kanaldan şifreli gönderir.
-//! 3. **Oturum** — her istek/yanıt XChaCha20-Poly1305 ile şifrelenir ve doğrulanır
-//!    (192 bit rastgele nonce, yön ve cihaz kimliği ek veri olarak bağlanır). İstekler
-//!    zaman damgası + tek kullanımlık kimlik taşır: tekrar gönderilen veya 90 sn'den eski
-//!    istekler reddedilir. Yanıt, isteğin kimliğini içerir (başka isteğe ait yanıt kabul edilmez).
+//! 1. **Connection password** — set by the user on the desktop. Not the password but
+//!    `w = Argon2id(password, salt)` is written to disk.
+//! 2. **Pairing (SPAKE2)** — the phone and the computer do a password-authenticated key exchange
+//!    with `w`. The password never crosses the network; someone recording the traffic can't guess it
+//!    offline (every guess needs a live try, and the server locks after 5 errors).
+//!    Both sides confirm the key (HMAC), then the server sends a random 256-bit key
+//!    for that device, encrypted, over this channel.
+//! 3. **Session** — every request/response is encrypted and authenticated with XChaCha20-Poly1305
+//!    (random 192-bit nonce; the direction and device id are bound as extra data). Requests
+//!    carry a timestamp and a one-time id: replayed requests or ones older than 90 s
+//!    are rejected. The response contains the request's id (a response to another request isn't accepted).
 
+use crate::i18n::pick;
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
 use chacha20poly1305::{
@@ -31,11 +32,11 @@ use zeroize::Zeroize;
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const ID_CLIENT: &[u8] = b"tkplay-mobile";
 pub const ID_SERVER: &[u8] = b"tkplay-desktop";
-/// İsteklerin kabul edildiği saat farkı.
+/// The clock difference within which requests are accepted.
 pub const MAX_CLOCK_SKEW_MS: i64 = 90_000;
 pub const MIN_PASSWORD_CHARS: usize = 8;
 
-// Argon2id: telefonda ~0,3-0,6 sn sürecek, saldırgan için pahalı ayarlar.
+// Argon2id: takes ~0.3-0.6 s on a phone, and is expensive for an attacker.
 const ARGON_M_KIB: u32 = 19 * 1024;
 const ARGON_T: u32 = 2;
 const ARGON_P: u32 = 1;
@@ -56,18 +57,18 @@ impl std::fmt::Display for CryptoError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CryptoError::Weak(m) => write!(f, "{m}"),
-            CryptoError::Kdf => write!(f, "anahtar türetilemedi"),
-            CryptoError::Spake => write!(f, "anahtar değişimi başarısız"),
-            CryptoError::BadConfirm => write!(f, "şifre doğrulanamadı"),
-            CryptoError::Decrypt => write!(f, "şifre çözülemedi veya veri değiştirilmiş"),
-            CryptoError::Encoding => write!(f, "geçersiz veri biçimi"),
+            CryptoError::Kdf => write!(f, "{}", pick("couldn't derive the key", "anahtar türetilemedi")),
+            CryptoError::Spake => write!(f, "{}", pick("key exchange failed", "anahtar değişimi başarısız")),
+            CryptoError::BadConfirm => write!(f, "{}", pick("the password couldn't be verified", "şifre doğrulanamadı")),
+            CryptoError::Decrypt => write!(f, "{}", pick("couldn't decrypt, or the data was changed", "şifre çözülemedi veya veri değiştirilmiş")),
+            CryptoError::Encoding => write!(f, "{}", pick("invalid data format", "geçersiz veri biçimi")),
         }
     }
 }
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
-    getrandom::getrandom(&mut b).expect("işletim sistemi rastgele sayı üretemedi");
+    getrandom::getrandom(&mut b).expect("the system could not make random numbers");
     b
 }
 
@@ -79,12 +80,12 @@ pub fn unb64(s: &str) -> Result<Vec<u8>, CryptoError> {
     B64.decode(s.trim()).map_err(|_| CryptoError::Encoding)
 }
 
-/// Şifre kuralları: en az 8 karakter, çok tekrarlı/çok basit olmamalı.
+/// Password rules: at least 8 characters, not too repetitive or simple.
 pub fn check_password_strength(password: &str) -> Result<(), CryptoError> {
     let chars: Vec<char> = password.chars().collect();
     if chars.len() < MIN_PASSWORD_CHARS {
-        return Err(CryptoError::Weak(format!(
-            "Şifre en az {MIN_PASSWORD_CHARS} karakter olmalı."
+        return Err(CryptoError::Weak(tx!(
+            "The password must have at least {MIN_PASSWORD_CHARS} characters.", "Şifre en az {MIN_PASSWORD_CHARS} karakter olmalı."
         )));
     }
     let mut distinct = chars.clone();
@@ -92,7 +93,7 @@ pub fn check_password_strength(password: &str) -> Result<(), CryptoError> {
     distinct.dedup();
     if distinct.len() < 4 {
         return Err(CryptoError::Weak(
-            "Şifre çok basit: en az 4 farklı karakter kullan.".into(),
+            tx!("The password is too simple: use at least 4 different characters.", "Şifre çok basit: en az 4 farklı karakter kullan."),
         ));
     }
     const COMMON: &[&str] = &[
@@ -100,12 +101,12 @@ pub fn check_password_strength(password: &str) -> Result<(), CryptoError> {
         "11111111", "00000000", "abcdefgh", "tkplay123", "password1",
     ];
     if COMMON.contains(&password.to_lowercase().as_str()) {
-        return Err(CryptoError::Weak("Bu şifre çok yaygın, başka bir şifre seç.".into()));
+        return Err(CryptoError::Weak(tx!("This password is too common, choose another one.", "Bu şifre çok yaygın, başka bir şifre seç.")));
     }
     Ok(())
 }
 
-/// `w = Argon2id(şifre, tuz)` — eşleşmede kullanılan parola değeri.
+/// `w = Argon2id(password, salt)`: the password value used in pairing.
 pub fn derive_pairing_secret(password: &str, salt: &[u8]) -> Result<[u8; 32], CryptoError> {
     let params = Params::new(ARGON_M_KIB, ARGON_T, ARGON_P, Some(32)).map_err(|_| CryptoError::Kdf)?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -119,12 +120,12 @@ pub fn derive_pairing_secret(password: &str, salt: &[u8]) -> Result<[u8; 32], Cr
 fn hkdf32(ikm: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32] {
     let hk = Hkdf::<Sha256>::new(Some(salt), ikm);
     let mut out = [0u8; 32];
-    hk.expand(info, &mut out).expect("32 bayt HKDF çıktısı her zaman geçerli");
+    hk.expand(info, &mut out).expect("a 32-byte HKDF output is always valid");
     out
 }
 
 fn hmac32(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC her anahtar uzunluğunu kabul eder");
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(data);
     mac.finalize().into_bytes().into()
 }
@@ -143,7 +144,7 @@ pub fn transcript(device_id: &str, msg_a: &[u8], msg_b: &[u8]) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// Eşleşme sonrası her iki tarafın elinde olan anahtarlar.
+/// The keys both sides have after pairing.
 pub struct PairKeys {
     confirm_client: [u8; 32],
     confirm_server: [u8; 32],
@@ -188,9 +189,9 @@ impl PairKeys {
     }
 }
 
-// ── Eşleşme: sunucu (masaüstü) tarafı ─────────────────────────────────────────
+// ── Pairing: server (desktop) side ────────────────────────────────────────────
 
-/// İstemcinin ilk mesajını alır; sunucunun cevabını ve anahtarları döner.
+/// Takes the client's first message; returns the server's answer and the keys.
 pub fn server_pair_respond(
     pairing_secret: &[u8; 32],
     device_id: &str,
@@ -207,23 +208,23 @@ pub fn server_pair_respond(
     Ok((msg_b, keys))
 }
 
-/// Eşleşmede sunucunun cihaza şifreli gönderdiği bilgiler.
+/// What the server sends to the device, encrypted, during pairing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairGrant {
-    /// Cihaza özel 256 bit anahtar (base64url).
+    /// 256-bit key for this device (base64url).
     pub device_key: String,
     pub host_id: String,
     pub host_name: String,
 }
 
-// ── Şifreli kutu (AEAD) ───────────────────────────────────────────────────────
+// ── Sealed box (AEAD) ─────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SealedBox {
     /// 24 bayt nonce (base64url)
     pub n: String,
-    /// Şifreli metin + 16 bayt doğrulama etiketi (base64url)
+    /// Ciphertext + 16-byte authentication tag (base64url)
     pub c: String,
 }
 
@@ -256,9 +257,9 @@ fn open_with<T: DeserializeOwned>(key: &[u8; 32], aad: &[u8], sealed: &SealedBox
     value
 }
 
-// ── Oturum anahtarları ────────────────────────────────────────────────────────
+// ── Session keys ──────────────────────────────────────────────────────────────
 
-/// Cihaz anahtarından türetilen yön ayrımlı oturum anahtarları.
+/// Session keys derived from the device key, separate for each direction.
 pub struct SessionKeys {
     c2s: [u8; 32],
     s2c: [u8; 32],
@@ -296,22 +297,22 @@ impl SessionKeys {
     }
 }
 
-/// Ağ üzerindeki şifreli istek zarfı.
+/// The encrypted request envelope on the network.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
     pub v: u32,
-    /// Cihaz kimliği (gizli değil; hangi anahtarın kullanılacağını söyler)
+    /// Device id (not secret; tells which key to use)
     pub d: String,
     #[serde(flatten)]
     pub sealed: SealedBox,
 }
 
-/// Şifrenin içindeki istek.
+/// The request inside the encryption.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RpcRequest {
-    /// Unix zamanı (ms)
+    /// Unix time (ms)
     pub ts: i64,
-    /// Tek kullanımlık istek kimliği (16 bayt, base64url)
+    /// One-time request id (16 bytes, base64url)
     pub id: String,
     /// "state" | "command"
     pub m: String,
@@ -319,10 +320,10 @@ pub struct RpcRequest {
     pub p: serde_json::Value,
 }
 
-/// Şifrenin içindeki yanıt.
+/// The response inside the encryption.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RpcResponse {
-    /// Yanıtın ait olduğu istek kimliği
+    /// The request id this response belongs to
     pub rid: String,
     pub ok: bool,
     #[serde(default)]
@@ -360,13 +361,13 @@ mod tests {
         let back: RpcRequest = s.open_request(&sealed).unwrap();
         assert_eq!(back.id, req.id);
 
-        // Değiştirilmiş şifreli metin reddedilir.
+        // Altered ciphertext is rejected.
         let mut raw = unb64(&sealed.c).unwrap();
         raw[0] ^= 1;
         let tampered = SealedBox { n: sealed.n.clone(), c: b64(&raw) };
         assert!(s.open_request::<RpcRequest>(&tampered).is_err());
 
-        // İstek, yanıt anahtarıyla veya başka cihazın anahtarıyla açılamaz.
+        // A request can't be opened with the response key or another device's key.
         assert!(s.open_response::<RpcRequest>(&sealed).is_err());
         let other = SessionKeys::new(&key, "dev2");
         assert!(other.open_request::<RpcRequest>(&sealed).is_err());

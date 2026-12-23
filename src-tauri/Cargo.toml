@@ -1,7 +1,7 @@
 [package]
 name = "tkplay"
-version = "1.8.17"
-description = "TKPlay — Ciel gömülü tarayıcı, reklam engelleyici, eklenti motoru, medya indirici ve oynatıcı"
+version = "1.8.18"
+description = "TKPlay: a music and video player, downloader and built-in browser for Windows"
 authors = ["TKPlay"]
 edition = "2021"
 
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [features]
-# Yalnızca deneme: kumanda sunucusu sadece bu bilgisayardan erişilir.
+# For testing only: the remote control server can be reached from this computer only.
 loopback-remote = []
 
 [dependencies]
@@ -38,7 +38,7 @@ futures-util = "0.3"
 regex = "1"
 urlencoding = "2"
 if-addrs = "0.13"
-# Uzaktan kumanda şifrelemesi (RustCrypto)
+# Encryption for the remote control (RustCrypto)
 spake2 = "0.4"
 chacha20poly1305 = "0.10"
 argon2 = "0.5"
@@ -48,9 +48,9 @@ sha2 = "0.10"
 getrandom = "0.2"
 zeroize = "1"
 base64 = "0.22"
-# Bilgisayarda çalan sesi (WASAPI loopback) dinleyip şarkı bulmak için.
+# Listens to the sound playing on the PC (WASAPI loopback) to find songs.
 cpal = "0.18"
-# Ses Stüdyosu: DeepFilterNet3 gürültü temizleme modeli. tract sürümü kütüphaneyle aynı kalmalı; yenileri derlenmez.
+# Sound Studio: the DeepFilterNet3 noise removal model. tract must stay at the library's version; newer ones don't compile.
 deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
 ndarray = "0.15"
 tract-core = "=0.21.4"
@@ -59,7 +59,7 @@ tract-onnx = "=0.21.4"
 tract-pulse = "=0.21.4"
 
 [target.'cfg(windows)'.dependencies]
-# Tauri'nin kullandığı WebView2 bağlamalarıyla aynı sürüm: tepsideyken bellek hedefini düşürmek için.
+# Same version as the WebView2 bindings Tauri uses: lowers the memory target while in the tray.
 webview2-com = "0.39"
 windows-core = "0.62"
 

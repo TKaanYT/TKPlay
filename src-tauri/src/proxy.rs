@@ -37,8 +37,8 @@ const MAX_COVER_BYTES: usize = 48 * 1024 * 1024;
 #[derive(Clone)]
 pub struct MediaProxy {
     pub port: u16,
-    /// Her açılışta değişen gizli yol dahil adres. Gömülü tarayıcıdaki siteler de 127.0.0.1'e istek
-    /// atabildiği için bu anahtar olmadan bilgisayardaki dosyaları okuyabilirlerdi.
+    /// The address, including a secret path that changes on every start. Sites in the built-in browser can also
+    /// send requests to 127.0.0.1, so without this key they could read files on the computer.
     pub base: String,
     targets: Arc<RwLock<VecDeque<(String, RemoteTarget)>>>,
     covers: Arc<RwLock<HashMap<String, CoverEntry>>>,
@@ -70,11 +70,11 @@ impl MediaProxy {
             .pool_idle_timeout(std::time::Duration::from_secs(90))
             .connect_timeout(std::time::Duration::from_secs(12))
             .build()
-            .map_err(|e| format!("HTTP istemcisi başlatılamadı: {e}"))?;
+            .map_err(|e| tx!("Couldn't start the HTTP client: {e}", "HTTP istemcisi başlatılamadı: {e}"))?;
 
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
-            .map_err(|e| format!("Yerel medya sunucusu başlatılamadı: {e}"))?;
+            .map_err(|e| tx!("Couldn't start the local media server: {e}", "Yerel medya sunucusu başlatılamadı: {e}"))?;
         let port = listener
             .local_addr()
             .map_err(|e| e.to_string())?
@@ -116,7 +116,7 @@ impl MediaProxy {
         let id = Uuid::new_v4().to_string();
         let mut map = self.targets.write().await;
         if map.len() >= MAX_TARGETS {
-            map.pop_front(); // En eski bağlantı gider; şu an çalan yayın kopmaz.
+            map.pop_front(); // The oldest link goes; the stream that is playing now isn't cut.
         }
         map.push_back((id.clone(), RemoteTarget { url, headers }));
         format!("{}/remote?id={id}", self.base)
@@ -488,7 +488,7 @@ async fn serve_local_cover(
     }
 }
 
-/// `None`: aralık yok ya da okunamadı (dosyanın tamamı gönderilir). `Some(Err)`: aralık dosyanın dışında (416).
+/// `None`: no range or it couldn't be read (the whole file is sent). `Some(Err)`: the range is outside the file (416).
 fn parse_byte_range(header: &str, size: u64) -> Option<Result<(u64, u64), ()>> {
     let (start, end) = header.trim().strip_prefix("bytes=")?.split_once('-')?;
     let last = size.saturating_sub(1);

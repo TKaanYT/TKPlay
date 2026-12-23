@@ -7,7 +7,7 @@ interface GrowingListProps<T> {
   children: (item: T, index: number) => React.ReactNode;
 }
 
-/** Uzun listelerde önce ilk satırları çizer, sona yaklaşıldıkça devamını ekler (binlerce parçada arayüz donmaz). */
+/** Draws the first rows of a long list and adds more as you get near the end (so thousands of tracks don't freeze the interface). */
 export function GrowingList<T>({ items, children }: GrowingListProps<T>) {
   const [limit, setLimit] = useState(STEP);
   const endRef = useRef<HTMLDivElement | null>(null);

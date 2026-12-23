@@ -1,4 +1,13 @@
-export type ThemeCategory = "Tensura" | "Neon" | "Doğa" | "Minimal" | "Sıcak";
+import { tx } from "./i18n";
+
+export type ThemeCategory = "Tensura" | "Neon" | "Nature" | "Minimal" | "Warm";
+
+export function categoryLabel(category: "All" | "AMOLED" | ThemeCategory): string {
+  if (category === "All") return tx("All", "Tümü");
+  if (category === "Nature") return tx("Nature", "Doğa");
+  if (category === "Warm") return tx("Warm", "Sıcak");
+  return category;
+}
 
 export interface ThemeDefinition {
   id: string;
@@ -64,7 +73,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "veldora-storm",
-    name: "Veldora Fırtına",
+    name: tx("Veldora Storm", "Veldora Fırtına"),
     category: "Tensura",
     bg: "#080614",
     bgSecondary: "#140f2d",
@@ -106,7 +115,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "shion-violet",
-    name: "Shion Moru",
+    name: tx("Shion Purple", "Shion Moru"),
     category: "Tensura",
     bg: "#0f071a",
     bgSecondary: "#1c0e30",
@@ -120,7 +129,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "hinata-prism",
-    name: "Hinata Prizma",
+    name: tx("Hinata Prism", "Hinata Prizma"),
     category: "Tensura",
     bg: "#090e1c",
     bgSecondary: "#121b33",
@@ -136,7 +145,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   // Neon & Cyberpunk (6)
   {
     id: "cyber-cyan",
-    name: "Siber Camgöbeği",
+    name: tx("Cyber Cyan", "Siber Camgöbeği"),
     category: "Neon",
     bg: "#040d14",
     bgSecondary: "#071b29",
@@ -164,7 +173,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "matrix-emerald",
-    name: "Matrix Zümrüt",
+    name: tx("Matrix Emerald", "Matrix Zümrüt"),
     category: "Neon",
     bg: "#03110b",
     bgSecondary: "#062115",
@@ -178,7 +187,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "plasma-magenta",
-    name: "Plazma Fuşya",
+    name: tx("Plasma Fuchsia", "Plazma Fuşya"),
     category: "Neon",
     bg: "#140514",
     bgSecondary: "#260926",
@@ -192,7 +201,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "electric-cobalt",
-    name: "Elektrik Kobalt",
+    name: tx("Electric Cobalt", "Elektrik Kobalt"),
     category: "Neon",
     bg: "#050b1f",
     bgSecondary: "#0b163b",
@@ -206,7 +215,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "laser-amber",
-    name: "Lazer Kehribar",
+    name: tx("Laser Amber", "Lazer Kehribar"),
     category: "Neon",
     bg: "#120c04",
     bgSecondary: "#241807",
@@ -219,11 +228,11 @@ const BASE_THEMES: BaseThemeSeed[] = [
     glowB: "#ea580c",
   },
 
-  // Doğa & Kozmos (6)
+  // Nature & Cosmos (6)
   {
     id: "deep-abyss",
-    name: "Derin Okyanus",
-    category: "Doğa",
+    name: tx("Deep Ocean", "Derin Okyanus"),
+    category: "Nature",
     bg: "#030b14",
     bgSecondary: "#071829",
     surface: "rgba(6, 22, 38, 0.86)",
@@ -236,8 +245,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "aurora-borealis",
-    name: "Kuzey Işıkları",
-    category: "Doğa",
+    name: tx("Northern Lights", "Kuzey Işıkları"),
+    category: "Nature",
     bg: "#041214",
     bgSecondary: "#082426",
     surface: "rgba(8, 32, 35, 0.86)",
@@ -250,8 +259,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "sakura-night",
-    name: "Gece Sakurası",
-    category: "Doğa",
+    name: tx("Night Sakura", "Gece Sakurası"),
+    category: "Nature",
     bg: "#130812",
     bgSecondary: "#240f22",
     surface: "rgba(32, 14, 31, 0.86)",
@@ -264,8 +273,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "nebula-indigo",
-    name: "Kozmik Nebula",
-    category: "Doğa",
+    name: tx("Cosmic Nebula", "Kozmik Nebula"),
+    category: "Nature",
     bg: "#07081a",
     bgSecondary: "#101233",
     surface: "rgba(15, 17, 48, 0.86)",
@@ -278,8 +287,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "forest-moss",
-    name: "Orman Yosunu",
-    category: "Doğa",
+    name: tx("Forest Moss", "Orman Yosunu"),
+    category: "Nature",
     bg: "#071009",
     bgSecondary: "#0e2012",
     surface: "rgba(13, 28, 17, 0.86)",
@@ -292,8 +301,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "volcanic-ember",
-    name: "Volkanik Köz",
-    category: "Doğa",
+    name: tx("Volcanic Ember", "Volkanik Köz"),
+    category: "Nature",
     bg: "#140705",
     bgSecondary: "#260d09",
     surface: "rgba(35, 12, 9, 0.86)",
@@ -308,7 +317,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   // Minimal & Zarif (5)
   {
     id: "obsidian-slate",
-    name: "Obsidyen Arduvaz",
+    name: tx("Obsidian Slate", "Obsidyen Arduvaz"),
     category: "Minimal",
     bg: "#090d14",
     bgSecondary: "#111824",
@@ -322,7 +331,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "nordic-frost",
-    name: "Kuzey Buzulu",
+    name: tx("Nordic Glacier", "Kuzey Buzulu"),
     category: "Minimal",
     bg: "#0a1118",
     bgSecondary: "#131f2b",
@@ -336,7 +345,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "graphite-gold",
-    name: "Grafit & Altın",
+    name: tx("Graphite & Gold", "Grafit & Altın"),
     category: "Minimal",
     bg: "#0c0c0f",
     bgSecondary: "#17171c",
@@ -350,7 +359,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "midnight-sapphire",
-    name: "Gece Safiri",
+    name: tx("Midnight Sapphire", "Gece Safiri"),
     category: "Minimal",
     bg: "#060b18",
     bgSecondary: "#0d162e",
@@ -364,7 +373,7 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "monochrome-ice",
-    name: "Monokrom Buz",
+    name: tx("Monochrome Ice", "Monokrom Buz"),
     category: "Minimal",
     bg: "#0a0a0c",
     bgSecondary: "#151519",
@@ -377,11 +386,11 @@ const BASE_THEMES: BaseThemeSeed[] = [
     glowB: "#3f3f46",
   },
 
-  // Sıcak & Lüks (4)
+  // Warm & Luxury (4)
   {
     id: "royal-burgundy",
-    name: "Kraliyet Bordo",
-    category: "Sıcak",
+    name: tx("Royal Burgundy", "Kraliyet Bordo"),
+    category: "Warm",
     bg: "#14060c",
     bgSecondary: "#260b16",
     surface: "rgba(34, 10, 20, 0.88)",
@@ -394,8 +403,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "copper-espresso",
-    name: "Bakır Espresso",
-    category: "Sıcak",
+    name: tx("Copper Espresso", "Bakır Espresso"),
+    category: "Warm",
     bg: "#120c08",
     bgSecondary: "#221710",
     surface: "rgba(31, 21, 15, 0.88)",
@@ -408,8 +417,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "champagne-dusk",
-    name: "Şampanya Şafağı",
-    category: "Sıcak",
+    name: tx("Champagne Dawn", "Şampanya Şafağı"),
+    category: "Warm",
     bg: "#110e16",
     bgSecondary: "#201a29",
     surface: "rgba(29, 24, 38, 0.88)",
@@ -422,8 +431,8 @@ const BASE_THEMES: BaseThemeSeed[] = [
   },
   {
     id: "sunset-terracotta",
-    name: "Gün Batımı Terracotta",
-    category: "Sıcak",
+    name: tx("Sunset Terracotta", "Gün Batımı Terracotta"),
+    category: "Warm",
     bg: "#150908",
     bgSecondary: "#291210",
     surface: "rgba(38, 17, 15, 0.88)",

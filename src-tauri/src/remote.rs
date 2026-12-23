@@ -1,14 +1,15 @@
-//! Wi-Fi uzaktan kumanda: aynı ağdaki TKPlay mobil uygulaması bilgisayarda çalan
-//! parçayı görür, oynatır/duraklatır, ileri-geri sarar, parça değiştirir, sesi ayarlar.
+//! Remote control over Wi-Fi: the TKPlay mobile app on the same network sees the track playing
+//! on the PC, plays/pauses, seeks, changes tracks and sets the volume.
 //!
-//! Güvenlik (protokol v2, ayrıntılar `remote_crypto.rs`):
-//! - Varsayılan KAPALI; bağlantı şifresi belirlenmeden açılamaz.
-//! - Eşleşme SPAKE2 ile: şifre ağdan geçmez, dinlenen trafikten çevrimdışı kırılamaz.
-//!   5 yanlış denemede kilit (1 dk, her yeni kilitte iki katı, en fazla 15 dk).
-//! - Her istek/yanıt cihaza özel anahtarla XChaCha20-Poly1305 şifreli; tekrar gönderilen,
-//!   eski veya değiştirilmiş istekler reddedilir.
-//! - Şifre değişince tüm eşleşmiş cihazların erişimi kalkar.
+//! Security (protocol v2, details in `remote_crypto.rs`):
+//! - OFF by default; can't be turned on before a connection password is set.
+//! - Pairing uses SPAKE2: the password never crosses the network and can't be cracked offline from recorded traffic.
+//!   Locks after 5 wrong tries (1 min, doubling with each new lock, at most 15 min).
+//! - Every request/response is encrypted with XChaCha20-Poly1305 and a per-device key; replayed,
+//!   old or altered requests are rejected.
+//! - Changing the password removes the access of all paired devices.
 
+use crate::i18n::pick;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket as StdUdpSocket};
 use std::sync::Arc;
@@ -52,15 +53,15 @@ const MAX_DEVICES: usize = 20;
 const MAX_SEEN_REQUESTS: usize = 4096;
 const MAX_REMOTE_COVER_BYTES: usize = 512 * 1024;
 
-/// Diskte saklanan bağlantı şifresi bilgisi (şifrenin kendisi değil).
+/// The connection password info kept on disk (not the password itself).
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthConfig {
     /// Argon2id tuzu (base64url)
     salt: String,
-    /// w = Argon2id(şifre, tuz) (base64url)
+    /// w = Argon2id(password, salt) (base64url)
     secret: String,
-    /// Bu bilgisayarın kalıcı kimliği (telefon doğru bilgisayara bağlandığını bilsin)
+    /// This computer's permanent id (so the phone knows it reached the right computer)
     host_id: String,
 }
 
@@ -69,7 +70,7 @@ struct AuthConfig {
 struct StoredDevice {
     id: String,
     name: String,
-    /// Cihaza özel 256 bit anahtar (base64url)
+    /// 256-bit key for this device (base64url)
     key: String,
     paired_at: String,
 }
@@ -92,7 +93,7 @@ pub struct RemoteStatus {
     pub password_set: bool,
     pub addresses: Vec<String>,
     pub host_name: String,
-    /// Bilgisayar kimliğinin kısa parmak izi (telefonda da gösterilir, karşılaştırılabilir)
+    /// Short fingerprint of the computer id (also shown on the phone, so they can be compared)
     pub host_fingerprint: Option<String>,
     pub devices: Vec<PairedDeviceInfo>,
     pub locked_seconds: u64,
@@ -130,7 +131,7 @@ pub struct RemoteControl {
     last_error: RwLock<Option<String>>,
     guard: Mutex<PairGuard>,
     pending: Mutex<HashMap<String, PendingPair>>,
-    /// Tekrar gönderme koruması: cihaz kimliği + istek kimliği -> görülme anı
+    /// Replay protection: device id + request id -> when it was seen
     seen_requests: Mutex<HashMap<String, Instant>>,
 }
 
@@ -150,9 +151,9 @@ fn fingerprint(host_id: &str) -> String {
         .join("-")
 }
 
-/// Bilgisayarın yerel ağ (Wi-Fi/Ethernet) IPv4 adresleri. Ev ağı adresleri (192.168.x,
-/// 10.x, 172.16–31.x) öne alınır; VPN adaptörleri (ör. Radmin 26.x) telefonun bağlanacağı
-/// adres olmadığı için gösterilmez. Hiç ev ağı adresi yoksa varsayılan rotanın adresi döner.
+/// The computer's local network (Wi-Fi/Ethernet) IPv4 addresses. Home network addresses (192.168.x,
+/// 10.x, 172.16–31.x) come first; VPN adapters (e.g. Radmin 26.x) aren't shown because the phone can't
+/// connect to them. Without any home network address, the address of the default route is returned.
 fn lan_addresses() -> Vec<String> {
     let is_private = |ip: &std::net::Ipv4Addr| {
         let o = ip.octets();
@@ -192,12 +193,12 @@ fn err(status: StatusCode, code: &str, message: &str) -> (StatusCode, Json<Value
     (status, Json(json!({ "error": code, "message": message })))
 }
 
-/// Telefonun ulaşabilmesi için tüm ağ. `loopback-remote` yalnızca denemelerde kullanılır: ağa açılmaz.
+/// The whole network, so the phone can reach it. `loopback-remote` is only for testing: it isn't opened to the network.
 const LISTEN_ON: [u8; 4] = if cfg!(feature = "loopback-remote") { [127, 0, 0, 1] } else { [0, 0, 0, 0] };
 
 impl RemoteControl {
     pub fn new(app: AppHandle, db: Arc<Database>, proxy: MediaProxy) -> Arc<Self> {
-        // Eski (v1, şifresiz) eşleşmeler artık geçersiz.
+        // Old pairings (v1, without a password) are no longer valid.
         if db.get_pref(LEGACY_DEVICES_PREF_KEY).is_some() {
             let _ = db.set_pref(LEGACY_DEVICES_PREF_KEY, "[]");
         }
@@ -245,7 +246,7 @@ impl RemoteControl {
         }
     }
 
-    /// Bağlantı şifresini belirler/değiştirir. Tüm eşleşmiş cihazların erişimi kalkar.
+    /// Sets/changes the connection password. All paired devices lose access.
     pub async fn set_password(&self, password: String) -> Result<(), String> {
         check_password_strength(&password).map_err(|e| e.to_string())?;
         let salt: [u8; 16] = random_bytes();
@@ -280,7 +281,7 @@ impl RemoteControl {
         Ok(())
     }
 
-    /// Ayara göre sunucuyu açar, kapatır veya port değiştiyse yeniden başlatır.
+    /// Starts or stops the server according to the setting, or restarts it if the port changed.
     pub async fn apply(self: &Arc<Self>, enabled: bool, port: u16) {
         let port = if port < 1024 { DEFAULT_PORT } else { port };
         let mut guard = self.running.lock().await;
@@ -297,7 +298,7 @@ impl RemoteControl {
         }
         if self.auth.read().await.is_none() {
             *self.last_error.write().await =
-                Some("Önce bir bağlantı şifresi belirle; şifre olmadan uzaktan kumanda açılmaz.".into());
+                Some(tx!("Set a connection password first; remote control doesn't start without one.", "Önce bir bağlantı şifresi belirle; şifre olmadan uzaktan kumanda açılmaz."));
             return;
         }
         match self.clone().start(port).await {
@@ -309,7 +310,7 @@ impl RemoteControl {
     async fn start(self: Arc<Self>, port: u16) -> Result<CancellationToken, String> {
         let listener = TcpListener::bind(SocketAddr::from((LISTEN_ON, port)))
             .await
-            .map_err(|e| format!("{port} numaralı port açılamadı (başka bir program kullanıyor olabilir): {e}"))?;
+            .map_err(|e| tx!("Couldn't open port {port} (another program may be using it): {e}", "{port} numaralı port açılamadı (başka bir program kullanıyor olabilir): {e}"))?;
         let cancel = CancellationToken::new();
 
         let router = Router::new()
@@ -328,8 +329,8 @@ impl RemoteControl {
             .await;
         });
 
-        // Keşif: telefon yayın ile "TKPLAY_DISCOVER_V1" gönderir; bilgisayar yalnızca
-        // adını, portunu ve protokol sürümünü döner (gizli bilgi yok).
+        // Discovery: the phone broadcasts "TKPLAY_DISCOVER_V1"; the computer only returns
+        // its name, port and protocol version (nothing secret).
         let discovery_port = port.saturating_add(1);
         match UdpSocket::bind(SocketAddr::from((LISTEN_ON, discovery_port))).await {
             Ok(sock) => {
@@ -357,8 +358,8 @@ impl RemoteControl {
                 });
             }
             Err(e) => {
-                *self.last_error.write().await = Some(format!(
-                    "Otomatik bulma ({discovery_port}/UDP) başlatılamadı, telefon IP adresiyle bağlanabilir: {e}"
+                *self.last_error.write().await = Some(tx!(
+                    "Automatic discovery ({discovery_port}/UDP) couldn't start; the phone can still connect by IP address: {e}", "Otomatik bulma ({discovery_port}/UDP) başlatılamadı, telefon IP adresiyle bağlanabilir: {e}"
                 ));
             }
         }
@@ -450,7 +451,7 @@ async fn api_info(AxState(rcs): AxState<Shared>) -> impl IntoResponse {
         "name": host_name(),
         "hostId": auth.as_ref().map(|a| a.host_id.clone()),
         "hostFingerprint": auth.as_ref().map(|a| fingerprint(&a.host_id)),
-        // Telefonun şifreden aynı değeri türetmesi için gereken açık parametreler.
+        // Public parameters the phone needs to derive the same value from the password.
         "pairing": auth.as_ref().map(|a| json!({
             "kdf": "argon2id",
             "salt": a.salt,
@@ -487,14 +488,14 @@ async fn api_pair_start(
         return err(
             StatusCode::TOO_MANY_REQUESTS,
             "locked",
-            &format!("Çok fazla yanlış şifre. {secs} saniye sonra tekrar dene."),
+            &tx!("Too many wrong passwords. Try again in {secs} seconds.", "Çok fazla yanlış şifre. {secs} saniye sonra tekrar dene."),
         );
     }
     if !valid_device_id(&body.device_id) {
-        return err(StatusCode::BAD_REQUEST, "bad_device_id", "Geçersiz cihaz kimliği.");
+        return err(StatusCode::BAD_REQUEST, "bad_device_id", pick("Invalid device ID.", "Geçersiz cihaz kimliği."));
     }
     let Ok(msg_a) = unb64(&body.msg_a) else {
-        return err(StatusCode::BAD_REQUEST, "bad_message", "Geçersiz eşleşme mesajı.");
+        return err(StatusCode::BAD_REQUEST, "bad_message", pick("Invalid pairing message.", "Geçersiz eşleşme mesajı."));
     };
     let Some(secret) = rcs
         .auth
@@ -503,16 +504,16 @@ async fn api_pair_start(
         .as_ref()
         .and_then(|a| unb64(&a.secret).ok())
     else {
-        return err(StatusCode::SERVICE_UNAVAILABLE, "no_password", "Bilgisayarda bağlantı şifresi belirlenmemiş.");
+        return err(StatusCode::SERVICE_UNAVAILABLE, "no_password", pick("No connection password is set on the PC.", "Bilgisayarda bağlantı şifresi belirlenmemiş."));
     };
     let Ok(mut secret): Result<[u8; 32], _> = secret.try_into() else {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, "config", "Şifre ayarı bozuk; şifreyi yeniden belirle.");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "config", pick("The password setting is damaged; set the password again.", "Şifre ayarı bozuk; şifreyi yeniden belirle."));
     };
     let result = server_pair_respond(&secret, &body.device_id, &msg_a);
     secret.zeroize();
     let Ok((msg_b, keys)) = result else {
         rcs.record_failure().await;
-        return err(StatusCode::BAD_REQUEST, "bad_message", "Geçersiz eşleşme mesajı.");
+        return err(StatusCode::BAD_REQUEST, "bad_message", pick("Invalid pairing message.", "Geçersiz eşleşme mesajı."));
     };
 
     let pairing_id = b64(&random_bytes::<16>());
@@ -520,7 +521,7 @@ async fn api_pair_start(
         let mut pending = rcs.pending.lock().await;
         pending.retain(|_, p| p.created.elapsed() < PENDING_TTL);
         if pending.len() >= MAX_PENDING {
-            return err(StatusCode::TOO_MANY_REQUESTS, "busy", "Çok fazla bekleyen eşleşme; biraz sonra tekrar dene.");
+            return err(StatusCode::TOO_MANY_REQUESTS, "busy", pick("Too many pairings are waiting; try again soon.", "Çok fazla bekleyen eşleşme; biraz sonra tekrar dene."));
         }
         pending.insert(
             pairing_id.clone(),
@@ -531,7 +532,7 @@ async fn api_pair_start(
                     .device_name
                     .map(|n| n.chars().take(60).collect::<String>())
                     .filter(|n| !n.trim().is_empty())
-                    .unwrap_or_else(|| "Telefon".into()),
+                    .unwrap_or_else(|| tx!("Phone", "Telefon")),
                 created: Instant::now(),
             },
         );
@@ -557,22 +558,22 @@ async fn api_pair_finish(
         return err(
             StatusCode::TOO_MANY_REQUESTS,
             "locked",
-            &format!("Çok fazla yanlış şifre. {secs} saniye sonra tekrar dene."),
+            &tx!("Too many wrong passwords. Try again in {secs} seconds.", "Çok fazla yanlış şifre. {secs} saniye sonra tekrar dene."),
         );
     }
-    // Bekleyen eşleşme tek kullanımlık: doğru ya da yanlış, bir kez denenir.
+    // A waiting pairing works once: right or wrong, it gets a single try.
     let Some(pending) = rcs.pending.lock().await.remove(&body.pairing_id) else {
-        return err(StatusCode::BAD_REQUEST, "unknown_pairing", "Eşleşme süresi doldu; baştan başla.");
+        return err(StatusCode::BAD_REQUEST, "unknown_pairing", pick("The pairing timed out; start again.", "Eşleşme süresi doldu; baştan başla."));
     };
     if pending.created.elapsed() > PENDING_TTL {
-        return err(StatusCode::BAD_REQUEST, "unknown_pairing", "Eşleşme süresi doldu; baştan başla.");
+        return err(StatusCode::BAD_REQUEST, "unknown_pairing", pick("The pairing timed out; start again.", "Eşleşme süresi doldu; baştan başla."));
     }
     let confirm_ok = unb64(&body.confirm)
         .map(|tag| pending.keys.verify_client_confirm(&tag))
         .unwrap_or(false);
     if !confirm_ok {
         rcs.record_failure().await;
-        return err(StatusCode::UNAUTHORIZED, "bad_password", "Bağlantı şifresi yanlış.");
+        return err(StatusCode::UNAUTHORIZED, "bad_password", pick("Wrong connection password.", "Bağlantı şifresi yanlış."));
     }
     {
         let mut g = rcs.guard.lock().await;
@@ -594,7 +595,7 @@ async fn api_pair_finish(
         host_name: host,
     };
     let Ok(sealed) = pending.keys.seal(&grant) else {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, "crypto", "Şifreleme hatası.");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "crypto", pick("Encryption error.", "Şifreleme hatası."));
     };
     {
         let mut devices = rcs.devices.write().await;
@@ -648,7 +649,7 @@ async fn api_rpc(
     Json(env): Json<Envelope>,
 ) -> impl IntoResponse {
     if env.v != rc::PROTOCOL_VERSION {
-        return err(StatusCode::BAD_REQUEST, "bad_version", "Desteklenmeyen protokol sürümü.");
+        return err(StatusCode::BAD_REQUEST, "bad_version", pick("Unsupported protocol version.", "Desteklenmeyen protokol sürümü."));
     }
     let Some(key) = rcs
         .devices
@@ -658,24 +659,24 @@ async fn api_rpc(
         .find(|d| d.id == env.d)
         .and_then(|d| unb64(&d.key).ok())
     else {
-        return err(StatusCode::UNAUTHORIZED, "unknown_device", "Bu cihaz eşleşmemiş veya erişimi kaldırılmış.");
+        return err(StatusCode::UNAUTHORIZED, "unknown_device", pick("This device isn't paired or its access was removed.", "Bu cihaz eşleşmemiş veya erişimi kaldırılmış."));
     };
     let session = SessionKeys::new(&key, &env.d);
     let Ok(req) = session.open_request::<RpcRequest>(&env.sealed) else {
-        return err(StatusCode::UNAUTHORIZED, "bad_crypto", "İstek doğrulanamadı.");
+        return err(StatusCode::UNAUTHORIZED, "bad_crypto", pick("The request couldn't be verified.", "İstek doğrulanamadı."));
     };
     if (rc::now_ms() - req.ts).abs() > rc::MAX_CLOCK_SKEW_MS {
-        return err(StatusCode::UNAUTHORIZED, "stale", "İstek çok eski veya saat farkı çok büyük.");
+        return err(StatusCode::UNAUTHORIZED, "stale", pick("The request is too old or the clocks differ too much.", "İstek çok eski veya saat farkı çok büyük."));
     }
     {
         let mut seen = rcs.seen_requests.lock().await;
         seen.retain(|_, t| t.elapsed() < REPLAY_WINDOW);
         let tag = format!("{}|{}", env.d, req.id);
         if seen.contains_key(&tag) {
-            return err(StatusCode::UNAUTHORIZED, "replay", "Bu istek daha önce kullanılmış.");
+            return err(StatusCode::UNAUTHORIZED, "replay", pick("This request was already used.", "Bu istek daha önce kullanılmış."));
         }
         if seen.len() >= MAX_SEEN_REQUESTS {
-            return err(StatusCode::TOO_MANY_REQUESTS, "busy", "Çok fazla istek; biraz sonra tekrar dene.");
+            return err(StatusCode::TOO_MANY_REQUESTS, "busy", pick("Too many requests; try again soon.", "Çok fazla istek; biraz sonra tekrar dene."));
         }
         seen.insert(tag, Instant::now());
     }
@@ -728,6 +729,6 @@ async fn api_rpc(
     };
     match session.seal_response(&resp) {
         Ok(sealed) => (StatusCode::OK, Json(json!({ "v": rc::PROTOCOL_VERSION, "n": sealed.n, "c": sealed.c }))),
-        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "crypto", "Şifreleme hatası."),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "crypto", pick("Encryption error.", "Şifreleme hatası.")),
     }
 }

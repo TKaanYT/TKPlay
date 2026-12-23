@@ -19,6 +19,7 @@ import {
 import { api } from "../api";
 import type { CopyrightLevel, CopyrightReport } from "../types";
 import { MEDIA_EXTENSIONS, isLikelyUrl, matchesSearch, normalizeUrl } from "../utils";
+import { tx } from "../i18n";
 
 interface CopyrightViewProps {
   onNotify: (kind: "info" | "success" | "error", title: string, message: string) => void;
@@ -29,34 +30,34 @@ const LEVELS: Record<
   { title: string; detail: string; color: string; icon: typeof Ban }
 > = {
   allowed: {
-    title: "Kullanabilirsin",
+    title: tx("You can use it", "Kullanabilirsin"),
     detail:
-      "Hak sahibi videolarda kullanıma izin veriyor. Koşullarına uy (çoğunlukla açıklamada atıf); uymazsan yine telif talebi gelebilir.",
+      tx("The owner allows use in videos. Follow the conditions (usually credit in the description), or you may still get a copyright claim.", "Hak sahibi videolarda kullanıma izin veriyor. Koşullarına uy (çoğunlukla açıklamada atıf); uymazsan yine telif talebi gelebilir."),
     color: "border-emerald-400/50 bg-emerald-500/10 text-emerald-300",
     icon: ShieldCheck,
   },
   allowed_non_commercial: {
-    title: "Kullanabilirsin ama para kazanamazsın",
-    detail: "İzin yalnızca ticari olmayan kullanım için. Para kazanılan videoda kullanma.",
+    title: tx("You can use it, but you can't earn money", "Kullanabilirsin ama para kazanamazsın"),
+    detail: tx("Only non-commercial use is allowed. Don't use it in a monetized video.", "İzin yalnızca ticari olmayan kullanım için. Para kazanılan videoda kullanma."),
     color: "border-sky-400/50 bg-sky-500/10 text-sky-300",
     icon: BadgeDollarSign,
   },
   claim: {
-    title: "Para kazanma büyük olasılıkla kapanır",
+    title: tx("You will probably lose the ad money", "Para kazanma büyük olasılıkla kapanır"),
     detail:
-      "Parça telifli. Genelde video yayında kalır, geliri hak sahibine gider. Hak sahibi isterse videoyu engelleyebilir veya kaldırtabilir.",
+      tx("The track is copyrighted. The video usually stays up and its earnings go to the owner, who can also block or remove it.", "Parça telifli. Genelde video yayında kalır, geliri hak sahibine gider. Hak sahibi isterse videoyu engelleyebilir veya kaldırtabilir."),
     color: "border-amber-400/50 bg-amber-500/10 text-amber-300",
     icon: BadgeDollarSign,
   },
   block: {
-    title: "Telif riski yüksek",
-    detail: "Video engellenebilir veya kanal telif ihlali uyarısı alabilir. İzin almadan kullanma.",
+    title: tx("High copyright risk", "Telif riski yüksek"),
+    detail: tx("The video may be blocked or your channel may get a copyright strike. Don't use it without permission.", "Video engellenebilir veya kanal telif ihlali uyarısı alabilir. İzin almadan kullanma."),
     color: "border-rose-400/50 bg-rose-500/10 text-rose-300",
     icon: Ban,
   },
   unknown: {
-    title: "Kesin bilgi bulunamadı",
-    detail: "İzin verildiğine dair kanıt yok. Aksini öğrenene kadar telifli say.",
+    title: tx("Nothing certain was found", "Kesin bilgi bulunamadı"),
+    detail: tx("There is no proof that use is allowed. Treat it as copyrighted until you learn otherwise.", "İzin verildiğine dair kanıt yok. Aksini öğrenene kadar telifli say."),
     color: "border-slate-400/40 bg-slate-500/10 text-slate-300",
     icon: CircleHelp,
   },
@@ -103,7 +104,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
     }
   };
 
-  // Tauri dosya bırakmayı kendisi yakalar; HTML5 "drop" olayı dosya yolunu vermez.
+  // Tauri catches file drops itself; the HTML5 "drop" event doesn't give the file path.
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
       setDragging(payload.type === "enter" || payload.type === "over");
@@ -117,8 +118,8 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
   const pickFile = async () => {
     const selected = await openDialog({
       multiple: false,
-      title: "Telifini kontrol etmek istediğin dosyayı seç",
-      filters: [{ name: "Ses & Video Dosyaları", extensions: MEDIA_EXTENSIONS }],
+      title: tx("Choose the file to check for copyright", "Telifini kontrol etmek istediğin dosyayı seç"),
+      filters: [{ name: tx("Audio & Video Files", "Ses & Video Dosyaları"), extensions: MEDIA_EXTENSIONS }],
     });
     if (typeof selected === "string") await analyze(selected);
   };
@@ -126,15 +127,15 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
   const copyCredit = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      onNotify("success", "Kopyalandı", "Atıf metnini video açıklamasına yapıştır.");
+      onNotify("success", tx("Copied", "Kopyalandı"), tx("Paste the credit text into your video description.", "Atıf metnini video açıklamasına yapıştır."));
     } catch (err) {
-      onNotify("error", "Kopyalanamadı", String(err));
+      onNotify("error", tx("Couldn't Copy", "Kopyalanamadı"), String(err));
     }
   };
 
   const track = report?.track.matched ? report.track : null;
   const level = report && track ? LEVELS[report.level] : null;
-  // Shazam az bilinen parçaları bazen başka kayıtla eşleştirir; yanlış "kullanabilirsin" pahalıya patlar.
+  // Shazam sometimes matches little-known tracks to another record; a wrong "you can use it" is costly.
   const suspicious =
     track !== null &&
     report?.creditText &&
@@ -157,10 +158,10 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
           <FileAudio className="w-10 h-10 text-cyan-300" />
         )}
         <span className="text-sm font-semibold text-white">
-          {busy ? "Parça tanınıyor, telif kaynakları taranıyor..." : "Dosyayı buraya bırak veya seç"}
+          {busy ? tx("Recognizing the track and checking copyright sources...", "Parça tanınıyor, telif kaynakları taranıyor...") : tx("Drop a file here or choose one", "Dosyayı buraya bırak veya seç")}
         </span>
         <span className="text-xs text-slate-400 break-all">
-          {fileName || "Dosya adı önemli değil; parça sesinden tanınır."}
+          {fileName || tx("The file name doesn't matter; the track is recognized by its sound.", "Dosya adı önemli değil; parça sesinden tanınır.")}
         </span>
       </button>
 
@@ -169,7 +170,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
           e.preventDefault();
           const url = link.trim();
           if (isLikelyUrl(url)) void analyze(url);
-          else onNotify("info", "Geçersiz Bağlantı", "Geçerli bir video bağlantısı yapıştır.");
+          else onNotify("info", tx("Invalid Link", "Geçersiz Bağlantı"), tx("Paste a valid video link.", "Geçerli bir video bağlantısı yapıştır."));
         }}
         className="flex gap-2.5"
       >
@@ -177,8 +178,8 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
           type="text"
           value={link}
           onChange={(e) => setLink(e.target.value)}
-          placeholder="Ya da video veya müzik bağlantısını yapıştır"
-          aria-label="Video bağlantısı"
+          placeholder={tx("Or paste a video or music link", "Ya da video veya müzik bağlantısını yapıştır")}
+          aria-label={tx("Video link", "Video bağlantısı")}
           className="tk-input flex-1 min-w-0 h-10 rounded-xl px-3 text-xs"
         />
         <button
@@ -187,7 +188,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
           className="tk-btn-primary h-10 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
         >
           <Link2 className="w-4 h-4" />
-          <span>Kontrol Et</span>
+          <span>{tx("Check", "Kontrol Et")}</span>
         </button>
       </form>
 
@@ -200,8 +201,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
 
         {report && !track && (
           <div className="tk-panel rounded-2xl p-4 text-sm text-slate-300">
-            Parça Shazam'da bulunamadı. Bu telifsiz olduğu anlamına gelmez; kaynağından emin değilsen
-            kullanma.
+            {tx("Shazam didn't find this track. That doesn't mean it is copyright-free; don't use it unless you are sure of its source.", "Parça Shazam'da bulunamadı. Bu telifsiz olduğu anlamına gelmez; kaynağından emin değilsen kullanma.")}
           </div>
         )}
 
@@ -228,8 +228,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
               <p className="flex gap-2.5 text-xs text-amber-200">
                 <TriangleAlert className="w-4 h-4 shrink-0" />
                 <span>
-                  Dosya veya video adı bulunan parçaya benzemiyor. Videoda kullanmadan önce dinleyip doğru şarkı
-                  olduğunu doğrula.{" "}
+                  {tx("The file or video name doesn't look like the track that was found. Listen and make sure it is the right song before you use it in a video.", "Dosya veya video adı bulunan parçaya benzemiyor. Videoda kullanmadan önce dinleyip doğru şarkı olduğunu doğrula.")}{" "}
                   {track.shazamUrl && (
                     <a
                       href={track.shazamUrl}
@@ -237,7 +236,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
                     >
-                      Shazam'da aç <ExternalLink className="w-3 h-3" />
+                      {tx("Open in Shazam ", "Shazam'da aç ")}<ExternalLink className="w-3 h-3" />
                     </a>
                   )}
                 </span>
@@ -266,7 +265,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
                         >
-                          Kaynak <ExternalLink className="w-3 h-3" />
+                          {tx("Source ", "Kaynak ")}<ExternalLink className="w-3 h-3" />
                         </a>
                       )}
                     </span>
@@ -286,7 +285,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
                   className="tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span>Atfı Kopyala</span>
+                  <span>{tx("Copy Credit", "Atfı Kopyala")}</span>
                 </button>
               </div>
             )}
@@ -295,8 +294,7 @@ export const CopyrightView: React.FC<CopyrightViewProps> = ({ onNotify }) => {
       </div>
 
       <p className="text-[11px] text-slate-400 text-center">
-        Bu bir tahmindir, hukuki görüş değildir. YouTube telif kurallarını herkese açmaz. Kesin sonuç
-        için videoyu önce "Liste dışı" yükleyip YouTube Studio'daki telif kontrolüne bak.
+        {tx("This is an estimate, not legal advice. YouTube doesn't publish its copyright rules for everyone. For a sure answer, upload the video as \"Unlisted\" first and look at the copyright check in YouTube Studio.", "Bu bir tahmindir, hukuki görüş değildir. YouTube telif kurallarını herkese açmaz. Kesin sonuç için videoyu önce \"Liste dışı\" yükleyip YouTube Studio'daki telif kontrolüne bak.")}
       </p>
     </div>
   );

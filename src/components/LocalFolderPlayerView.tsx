@@ -23,6 +23,7 @@ import { api } from "../api";
 import { GrowingList } from "./GrowingList";
 import type { CustomFolderPlaylist, FolderTrack, LinkedFolder } from "../types";
 import { formatBytes, matchesSearch } from "../utils";
+import { tx } from "../i18n";
 
 interface LocalFolderPlayerViewProps {
   downloadDir: string;
@@ -77,7 +78,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
           setTracks(items);
         }
       } catch (err) {
-        onNotify("error", "Parçalar Yüklenemedi", String(err));
+        onNotify("error", tx("Couldn't Load Tracks", "Parçalar Yüklenemedi"), String(err));
         setTracks([]);
       } finally {
         setLoadingTracks(false);
@@ -99,7 +100,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
         setTargetPlaylistId(pls[0].id);
       }
     } catch (err) {
-      onNotify("error", "Veriler Yüklenemedi", String(err));
+      onNotify("error", tx("Couldn't Load Data", "Veriler Yüklenemedi"), String(err));
     }
   }, [onNotify, targetPlaylistId]);
 
@@ -123,11 +124,11 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       await loadViewTracks(nextView);
       onNotify(
         "success",
-        "Klasör Bağlandı",
-        `"${added.name}" (${added.trackCount} parça) eklendi ve Tüm Şarkılar listesine dahil edildi.`
+        tx("Folder Linked", "Klasör Bağlandı"),
+        tx(`"${added.name}" (${added.trackCount} tracks) was added and is now part of All Songs.`, `"${added.name}" (${added.trackCount} parça) eklendi ve Tüm Şarkılar listesine dahil edildi.`)
       );
     } catch (err) {
-      onNotify("error", "Klasör Bağlanamadı", String(err));
+      onNotify("error", tx("Couldn't Link Folder", "Klasör Bağlanamadı"), String(err));
     }
   };
 
@@ -136,13 +137,13 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       const picked = await open({
         directory: true,
         multiple: false,
-        title: "Müzik / Video Klasörü Seçin",
+        title: tx("Choose a Music / Video Folder", "Müzik / Video Klasörü Seçin"),
       });
       if (typeof picked === "string" && picked.trim()) {
         await handleLinkFolderPath(picked);
       }
     } catch (err) {
-      onNotify("error", "Klasör Seçilemedi", String(err));
+      onNotify("error", tx("Couldn't Choose Folder", "Klasör Seçilemedi"), String(err));
     }
   };
 
@@ -155,9 +156,9 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       } else if (activeView.kind === "all") {
         await loadViewTracks({ kind: "all" });
       }
-      onNotify("info", "Bağlantı Kaldırıldı", `"${folder.name}" kaldırıldı (dosyalar silinmedi).`);
+      onNotify("info", tx("Folder Unlinked", "Bağlantı Kaldırıldı"), tx(`"${folder.name}" was removed (its files were not deleted).`, `"${folder.name}" kaldırıldı (dosyalar silinmedi).`));
     } catch (err) {
-      onNotify("error", "Hata", String(err));
+      onNotify("error", tx("Error", "Hata"), String(err));
     }
   };
 
@@ -165,7 +166,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
     try {
       const folderTracks = await api.scanFolderMedia(folder.folderPath);
       if (folderTracks.length === 0) {
-        onNotify("info", "Boş Klasör", "Bu klasörde eklenecek şarkı bulunamadı.");
+        onNotify("info", tx("Empty Folder", "Boş Klasör"), tx("There are no songs to add in this folder.", "Bu klasörde eklenecek şarkı bulunamadı."));
         return;
       }
       const pl = await api.createCustomPlaylist(folder.name);
@@ -174,11 +175,11 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       selectView({ kind: "playlist", playlist: { ...pl, trackCount: count } });
       onNotify(
         "success",
-        "Klasör Liste Olarak Aktarıldı",
-        `"${folder.name}" içindeki ${count} parça yeni oynatma listesi olarak oluşturuldu.`
+        tx("Folder Turned into a Playlist", "Klasör Liste Olarak Aktarıldı"),
+        tx(`A new playlist was made from the ${count} tracks in "${folder.name}".`, `"${folder.name}" içindeki ${count} parça yeni oynatma listesi olarak oluşturuldu.`)
       );
     } catch (err) {
-      onNotify("error", "Aktarılamadı", String(err));
+      onNotify("error", tx("Couldn't Import", "Aktarılamadı"), String(err));
     }
   };
 
@@ -192,9 +193,9 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       await refreshSidebarData();
       setTargetPlaylistId(created.id);
       selectView({ kind: "playlist", playlist: created });
-      onNotify("success", "Liste Oluşturuldu", `"${created.name}" hazır.`);
+      onNotify("success", tx("Playlist Created", "Liste Oluşturuldu"), tx(`"${created.name}" is ready.`, `"${created.name}" hazır.`));
     } catch (err) {
-      onNotify("error", "Liste Oluşturulamadı", String(err));
+      onNotify("error", tx("Couldn't Create Playlist", "Liste Oluşturulamadı"), String(err));
     }
   };
 
@@ -205,9 +206,9 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       if (activeView.kind === "playlist" && activeView.playlist.id === pl.id) {
         selectView({ kind: "all" });
       }
-      onNotify("info", "Liste Silindi", `"${pl.name}" kaldırıldı.`);
+      onNotify("info", tx("Playlist Deleted", "Liste Silindi"), tx(`"${pl.name}" was removed.`, `"${pl.name}" kaldırıldı.`));
     } catch (err) {
-      onNotify("error", "Silinemedi", String(err));
+      onNotify("error", tx("Couldn't Delete", "Silinemedi"), String(err));
     }
   };
 
@@ -218,7 +219,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       setTracks((prev) => prev.filter((t) => t.filePath !== track.filePath));
       await refreshSidebarData();
     } catch (err) {
-      onNotify("error", "Çıkarılamadı", String(err));
+      onNotify("error", tx("Couldn't Remove", "Çıkarılamadı"), String(err));
     }
   };
 
@@ -245,7 +246,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       if (pid === "__new__" || !pid) {
         const cleanName = quickNewPlaylistName.trim();
         if (!cleanName) {
-          onNotify("error", "Liste Adı Gerekli", "Yeni oynatma listesi için bir ad yazın.");
+          onNotify("error", tx("Playlist Name Needed", "Liste Adı Gerekli"), tx("Type a name for the new playlist.", "Yeni oynatma listesi için bir ad yazın."));
           return;
         }
         const created = await api.createCustomPlaylist(cleanName);
@@ -260,11 +261,11 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
       await refreshSidebarData();
       onNotify(
         "success",
-        "Listeye Eklendi",
-        `${added} parça "${plName}" oynatma listesine eklendi.`
+        tx("Added to Playlist", "Listeye Eklendi"),
+        tx(`${added} tracks were added to the playlist "${plName}".`, `${added} parça "${plName}" oynatma listesine eklendi.`)
       );
     } catch (err) {
-      onNotify("error", "Eklenemedi", String(err));
+      onNotify("error", tx("Couldn't Add", "Eklenemedi"), String(err));
     }
   };
 
@@ -276,8 +277,8 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
     return Array.from(s);
   }, [tracks]);
 
-  // Arama hariç filtreler (tür / klasör). Aramada bulunan parçaya tıklanınca çalma
-  // bu listenin tamamı üzerinden devam eder; arama sadece parçayı bulmak içindir.
+  // The filters other than search (type / folder). When a track found by search is clicked, playback
+  // continues through this whole list; the search is only for finding the track.
   const baseTracks = useMemo(
     () =>
       tracks.filter((t) => {
@@ -310,17 +311,17 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
 
   const viewTitle =
     activeView.kind === "all"
-      ? "Tüm Şarkılar"
+      ? tx("All Songs", "Tüm Şarkılar")
       : activeView.kind === "folder"
         ? activeView.folder.name
         : activeView.playlist.name;
 
   const viewSubtitle =
     activeView.kind === "all"
-      ? `${folders.length} bağlı klasördeki tüm müzik & videolar bir arada`
+      ? tx(`All music & videos from ${folders.length} linked folders`, `${folders.length} bağlı klasördeki tüm müzik & videolar bir arada`)
       : activeView.kind === "folder"
         ? activeView.folder.folderPath
-        : "Farklı klasörlerden seçtiğin özel oynatma listesi";
+        : tx("Your own playlist with songs from different folders", "Farklı klasörlerden seçtiğin özel oynatma listesi");
 
   const isDownloadDirLinked = Boolean(
     downloadDir &&
@@ -351,9 +352,9 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               <Layers className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold text-white">Tüm Şarkılar</p>
+              <p className="text-sm font-bold text-white">{tx("All Songs", "Tüm Şarkılar")}</p>
               <p className="text-[11px] text-slate-400 truncate">
-                Tüm klasörler tek listede · {allTracksCount} parça
+                {tx("All folders in one list · ", "Tüm klasörler tek listede · ")}{allTracksCount}{tx(" tracks", " parça")}
               </p>
             </div>
           </div>
@@ -364,10 +365,10 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                Özel Oynatma Listelerim
+                {tx("My Playlists", "Özel Oynatma Listelerim")}
               </h3>
               <p className="text-[10px] text-slate-400">
-                Farklı klasörlerden seçtiğin karma listeler
+                {tx("Mixes you made from different folders", "Farklı klasörlerden seçtiğin karma listeler")}
               </p>
             </div>
             <button
@@ -376,7 +377,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               className="tk-btn-accent h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
             >
               <Plus className="w-3 h-3" />
-              <span>Yeni Liste</span>
+              <span>{tx("New Playlist", "Yeni Liste")}</span>
             </button>
           </div>
 
@@ -386,7 +387,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                 type="text"
                 value={newPlName}
                 onChange={(e) => setNewPlName(e.target.value)}
-                placeholder="Liste adı (örn: Gece Modu)..."
+                placeholder={tx("Playlist name (e.g. Night Mode)...", "Liste adı (örn: Gece Modu)...")}
                 autoFocus
                 className="tk-input flex-1 h-8 px-2.5 rounded-lg text-xs"
               />
@@ -394,14 +395,14 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                 type="submit"
                 className="tk-btn-primary h-8 px-3 rounded-lg text-xs cursor-pointer"
               >
-                Oluştur
+                {tx("Create", "Oluştur")}
               </button>
             </form>
           )}
 
           {customPlaylists.length === 0 ? (
             <p className="text-[11px] text-slate-500 text-center py-4 border border-dashed border-white/10 rounded-xl px-3">
-              Henüz özel listen yok. Sağdaki listeden istediğin şarkıları işaretleyip anında liste oluşturabilirsin.
+              {tx("You have no playlists yet. Tick songs in the list on the right to make one.", "Henüz özel listen yok. Sağdaki listeden istediğin şarkıları işaretleyip anında liste oluşturabilirsin.")}
             </p>
           ) : (
             <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
@@ -420,7 +421,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                       <ListMusic className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{pl.name}</p>
-                        <p className="text-[10px] text-slate-400">{pl.trackCount} parça</p>
+                        <p className="text-[10px] text-slate-400">{pl.trackCount}{tx(" tracks", " parça")}</p>
                       </div>
                     </div>
                     <button
@@ -429,7 +430,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                         e.stopPropagation();
                         handleDeletePlaylist(pl);
                       }}
-                      title="Listeyi Sil"
+                      title={tx("Delete Playlist", "Listeyi Sil")}
                       className="p-1 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -446,9 +447,9 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                Bağlı Klasörler
+                {tx("Linked Folders", "Bağlı Klasörler")}
               </h3>
-              <p className="text-[10px] text-slate-400">İndirilen veya bilgisayardaki klasörler</p>
+              <p className="text-[10px] text-slate-400">{tx("Downloads and folders on this PC", "İndirilen veya bilgisayardaki klasörler")}</p>
             </div>
             <button
               type="button"
@@ -456,27 +457,27 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               className="tk-btn-primary h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
             >
               <FolderPlus className="w-3 h-3" />
-              <span>Klasör Bağla</span>
+              <span>{tx("Link Folder", "Klasör Bağla")}</span>
             </button>
           </div>
 
           {downloadDir && !isDownloadDirLinked && (
             <button
               type="button"
-              onClick={() => handleLinkFolderPath(downloadDir, "TKPlay İndirilenler")}
+              onClick={() => handleLinkFolderPath(downloadDir, tx("TKPlay Downloads", "TKPlay İndirilenler"))}
               className="w-full py-2 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-dashed border-white/15 text-xs font-medium text-cyan-300 flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>İndirme Klasörünü Aktar</span>
+              <span>{tx("Add Download Folder", "İndirme Klasörünü Aktar")}</span>
             </button>
           )}
 
           {folders.length === 0 ? (
             <div className="py-6 px-3 text-center space-y-1.5 border border-dashed border-white/10 rounded-xl">
               <FolderOpen className="w-7 h-7 text-slate-500 mx-auto" />
-              <p className="text-xs font-medium text-slate-300">Henüz bağlı klasör yok</p>
+              <p className="text-xs font-medium text-slate-300">{tx("No linked folders yet", "Henüz bağlı klasör yok")}</p>
               <p className="text-[11px] text-slate-500">
-                A, B, C klasörlerini bağla; hepsi Tüm Şarkılar’da toplansın.
+                {tx("Link your folders; everything comes together in All Songs.", "A, B, C klasörlerini bağla; hepsi Tüm Şarkılar’da toplansın.")}
               </p>
             </div>
           ) : (
@@ -495,7 +496,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-white truncate">{folder.name}</p>
                       <p className="text-[10px] text-slate-400 truncate font-mono mt-0.5">
-                        {folder.trackCount} parça · {folder.folderPath}
+                        {folder.trackCount}{tx(" tracks · ", " parça · ")}{folder.folderPath}
                       </p>
                     </div>
                     <div className="flex items-center gap-0.5 shrink-0">
@@ -505,7 +506,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                           e.stopPropagation();
                           handleConvertFolderToPlaylist(folder);
                         }}
-                        title="Bu Klasörü Oynatma Listesi Olarak Aktar"
+                        title={tx("Turn This Folder into a Playlist", "Bu Klasörü Oynatma Listesi Olarak Aktar")}
                         className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
                       >
                         <ListPlus className="w-3.5 h-3.5" />
@@ -516,7 +517,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                           e.stopPropagation();
                           handleUnlinkFolder(folder);
                         }}
-                        title="Klasör Bağlantısını Kaldır"
+                        title={tx("Unlink Folder", "Klasör Bağlantısını Kaldır")}
                         className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -536,7 +537,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
           <div className="min-w-0">
             <h2 className="text-base font-bold text-white truncate">{viewTitle}</h2>
             <p className="text-[11px] text-slate-400 truncate">
-              {viewSubtitle} · {filteredTracks.length} parça
+              {viewSubtitle} · {filteredTracks.length}{tx(" tracks", " parça")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -548,7 +549,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                   className="tk-btn-primary h-8 px-3.5 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Tümünü Oynat</span>
+                  <span>{tx("Play All", "Tümünü Oynat")}</span>
                 </button>
                 <button
                   type="button"
@@ -556,7 +557,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                   className="tk-btn-accent h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Shuffle className="w-3.5 h-3.5" />
-                  <span>Karışık</span>
+                  <span>{tx("Shuffle", "Karışık")}</span>
                 </button>
               </>
             )}
@@ -566,7 +567,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                 refreshSidebarData();
                 loadViewTracks(activeView);
               }}
-              title="Yenile"
+              title={tx("Reload", "Yenile")}
               className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingTracks ? "animate-spin" : ""}`} />
@@ -584,7 +585,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                 color: "var(--tk-primary)",
               }}
             >
-              {selectedTracks.length} şarkı seçili
+              {selectedTracks.length}{tx(" songs selected", " şarkı seçili")}
             </span>
 
             <select
@@ -594,11 +595,11 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
             >
               {customPlaylists.map((p) => (
                 <option key={p.id} value={p.id} className="bg-slate-900 text-white">
-                  Mevcut: {p.name}
+                  {tx("Existing: ", "Mevcut: ")}{p.name}
                 </option>
               ))}
               <option value="__new__" className="bg-slate-900 text-white">
-                + Yeni Liste Oluştur...
+                {tx("+ Create New Playlist...", "+ Yeni Liste Oluştur...")}
               </option>
             </select>
 
@@ -607,7 +608,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                 type="text"
                 value={quickNewPlaylistName}
                 onChange={(e) => setQuickNewPlaylistName(e.target.value)}
-                placeholder="Yeni liste adı..."
+                placeholder={tx("New playlist name...", "Yeni liste adı...")}
                 className="tk-input h-8 px-2.5 rounded-lg text-xs flex-1 min-w-32"
               />
             )}
@@ -618,13 +619,13 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <ListPlus className="w-3.5 h-3.5" />
-              <span>Listeye Ekle</span>
+              <span>{tx("Add to Playlist", "Listeye Ekle")}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSelectedMap({})}
-              title="Seçimi Temizle"
+              title={tx("Clear Selection", "Seçimi Temizle")}
               className="tk-btn-ghost h-8 px-2 rounded-lg text-xs cursor-pointer ml-auto"
             >
               <X className="w-3.5 h-3.5" />
@@ -646,14 +647,14 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               ) : (
                 <Square className="w-3.5 h-3.5" />
               )}
-              <span>Tümünü Seç</span>
+              <span>{tx("Select All", "Tümünü Seç")}</span>
             </button>
 
             <div className="inline-flex p-0.5 rounded-lg bg-black/30 border border-white/[0.08] text-xs">
               {(
                 [
-                  { id: "all", label: "Tümü" },
-                  { id: "audio", label: "Müzik" },
+                  { id: "all", label: tx("All", "Tümü") },
+                  { id: "audio", label: tx("Music", "Müzik") },
                   { id: "video", label: "Video" },
                 ] as const
               ).map((m) => (
@@ -677,7 +678,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                 className="tk-input h-8 px-2.5 rounded-lg text-xs cursor-pointer"
               >
                 <option value="all" className="bg-slate-900 text-white">
-                  Tüm Klasörler
+                  {tx("All Folders", "Tüm Klasörler")}
                 </option>
                 {uniqueFolderNames.map((fn) => (
                   <option key={fn} value={fn} className="bg-slate-900 text-white">
@@ -694,7 +695,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Şarkı veya klasör ara..."
+              placeholder={tx("Search songs or folders...", "Şarkı veya klasör ara...")}
               className="tk-input w-full h-8 pl-8 pr-3 rounded-lg text-xs"
             />
           </div>
@@ -707,8 +708,8 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
               <Headphones className="w-8 h-8 text-slate-600 mx-auto" />
               <p className="text-xs text-slate-400">
                 {folders.length === 0
-                  ? "Başlamak için soldan 'Klasör Bağla' veya 'İndirme Klasörünü Aktar' butonuna tıkla."
-                  : "Bu görünümde eşleşen şarkı bulunamadı."}
+                  ? tx("To start, press 'Link Folder' or 'Add Download Folder' on the left.", "Başlamak için soldan 'Klasör Bağla' veya 'İndirme Klasörünü Aktar' butonuna tıkla.")
+                  : tx("No matching songs in this view.", "Bu görünümde eşleşen şarkı bulunamadı.")}
               </p>
             </div>
           ) : (
@@ -727,7 +728,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSelectTrack(t)}
-                    title="Listeye eklemek için seç"
+                    title={tx("Select to add to a playlist", "Listeye eklemek için seç")}
                     className="p-1 text-slate-400 hover:text-white cursor-pointer shrink-0"
                   >
                     {checked ? (
@@ -775,7 +776,7 @@ export const LocalFolderPlayerView: React.FC<LocalFolderPlayerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemoveFromActivePlaylist(t)}
-                      title="Bu listeden çıkar"
+                      title={tx("Remove from this playlist", "Bu listeden çıkar")}
                       className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />

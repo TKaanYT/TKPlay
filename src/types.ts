@@ -306,6 +306,8 @@ export interface AppSettings {
   uiRadius: "sharp" | "balanced" | "soft";
   uiDensity: "compact" | "normal" | "spacious";
   showPlayerThumbnail: boolean;
+  /** "auto" follows Windows. */
+  language: "auto" | "en" | "tr";
   closeToTray: boolean;
   minimizeToTray: boolean;
   remoteEnabled: boolean;

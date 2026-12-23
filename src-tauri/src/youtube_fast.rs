@@ -105,7 +105,7 @@ fn collect_video_renderers(node: &Value, out: &mut Vec<SearchResult>, limit: usi
                                     .join("")
                             })
                             .filter(|s| !s.is_empty())
-                            .unwrap_or_else(|| "İsimsiz Video".to_string());
+                            .unwrap_or_else(|| tx!("Untitled Video", "İsimsiz Video"));
 
                         let uploader = v
                             .get("ownerText")
@@ -156,16 +156,18 @@ fn collect_video_renderers(node: &Value, out: &mut Vec<SearchResult>, limit: usi
     }
 }
 
-/// Arama ve izleme sayfasının ham innertube yanıtı (telif analizi için İngilizce etiketlerle).
+/// Without a region, YouTube uses the country of the connection.
+fn web_context(language: &str) -> Value {
+    let mut client = json!({ "clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": language });
+    if crate::i18n::is_turkish() {
+        client["gl"] = "TR".into();
+    }
+    json!({ "client": client })
+}
+
+/// The raw innertube response of the search and watch pages (with English labels, for the copyright analysis).
 pub async fn innertube_raw(endpoint: &str, mut params: Value) -> Option<Value> {
-    params["context"] = json!({
-        "client": {
-            "clientName": "WEB",
-            "clientVersion": "2.20250101.00.00",
-            "hl": "en",
-            "gl": "TR"
-        }
-    });
+    params["context"] = web_context("en");
     let resp = shared_client()
         .post(format!(
             "https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"
@@ -184,14 +186,7 @@ pub async fn fast_search_youtube(query: &str, limit: u32) -> Option<Vec<SearchRe
     let capped = limit.clamp(1, 24) as usize;
     let body = json!({
         "query": query,
-        "context": {
-            "client": {
-                "clientName": "WEB",
-                "clientVersion": "2.20250101.00.00",
-                "hl": "tr",
-                "gl": "TR"
-            }
-        }
+        "context": web_context(crate::i18n::pick("en", "tr"))
     });
 
     let resp = shared_client()

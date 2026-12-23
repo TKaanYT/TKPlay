@@ -17,6 +17,7 @@ import { GrowingList } from "./GrowingList";
 import { api } from "../api";
 import type { OnlinePlaylist, PlaylistEntry } from "../types";
 import { formatDuration } from "../utils";
+import { tx } from "../i18n";
 
 interface OnlinePlaylistsViewProps {
   onlinePlaylists: OnlinePlaylist[];
@@ -80,7 +81,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
         await onRefreshOnlinePlaylists();
       }
     } catch (err) {
-      onNotify("error", "Liste Yüklenemedi", String(err));
+      onNotify("error", tx("Couldn't Load Playlist", "Liste Yüklenemedi"), String(err));
     } finally {
       setLoadingEntries(false);
     }
@@ -107,7 +108,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
               },
             ];
       const saved = await api.saveOnlinePlaylist(
-        info.title || "Online Oynatma Listesi",
+        info.title || tx("Online Playlist", "Online Oynatma Listesi"),
         trimmed,
         info.thumbnail || list[0]?.thumbnail,
         list.length
@@ -118,11 +119,11 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
       await onRefreshOnlinePlaylists();
       onNotify(
         "success",
-        "Online Liste Kaydedildi",
-        `"${saved.name}" (${list.length} parça) indirmeden dinlemek üzere eklendi.`
+        tx("Online Playlist Saved", "Online Liste Kaydedildi"),
+        tx(`"${saved.name}" (${list.length} tracks) was added to listen without downloading.`, `"${saved.name}" (${list.length} parça) indirmeden dinlemek üzere eklendi.`)
       );
     } catch (err) {
-      onNotify("error", "Liste Eklenemedi", String(err));
+      onNotify("error", tx("Couldn't Add Playlist", "Liste Eklenemedi"), String(err));
     } finally {
       setAdding(false);
     }
@@ -133,9 +134,9 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
       await api.deleteOnlinePlaylist(pl.id);
       if (selected?.id === pl.id) setSelected(null);
       await onRefreshOnlinePlaylists();
-      onNotify("info", "Liste Kaldırıldı", `"${pl.name}" silindi.`);
+      onNotify("info", tx("Playlist Removed", "Liste Kaldırıldı"), tx(`"${pl.name}" was removed.`, `"${pl.name}" silindi.`));
     } catch (err) {
-      onNotify("error", "Silinemedi", String(err));
+      onNotify("error", tx("Couldn't Delete", "Silinemedi"), String(err));
     }
   };
 
@@ -154,9 +155,9 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
       {/* Left: Saved Online Playlists */}
       <section className="lg:col-span-4 tk-panel rounded-2xl p-4 flex flex-col gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-white">Kayıtlı Online Listeler</h3>
+          <h3 className="text-sm font-semibold text-white">{tx("Saved Online Playlists", "Kayıtlı Online Listeler")}</h3>
           <p className="text-[11px] text-slate-400">
-            Linki kaydet, indirmeden tek tıkla dinle veya izle
+            {tx("Save the link, then listen or watch with one click, without downloading", "Linki kaydet, indirmeden tek tıkla dinle veya izle")}
           </p>
         </div>
 
@@ -165,7 +166,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
             type="text"
             value={newUrl}
             onChange={(e) => setNewUrl(e.target.value)}
-            placeholder="YouTube / SoundCloud liste linki..."
+            placeholder={tx("YouTube / SoundCloud playlist link...", "YouTube / SoundCloud liste linki...")}
             className="tk-input flex-1 h-9 px-3 rounded-xl text-xs"
           />
           <button
@@ -178,16 +179,16 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
             ) : (
               <Plus className="w-3.5 h-3.5" />
             )}
-            <span>Kaydet</span>
+            <span>{tx("Save", "Kaydet")}</span>
           </button>
         </form>
 
         {onlinePlaylists.length === 0 ? (
           <div className="py-10 px-4 text-center space-y-2.5 border border-dashed border-white/10 rounded-xl">
             <ListMusic className="w-8 h-8 text-slate-500 mx-auto" />
-            <p className="text-xs font-medium text-slate-300">Henüz kayıtlı online liste yok</p>
+            <p className="text-xs font-medium text-slate-300">{tx("No saved online playlists yet", "Henüz kayıtlı online liste yok")}</p>
             <p className="text-[11px] text-slate-500">
-              Yukarıya bir oynatma listesi linki yapıştır veya gömülü tarayıcıda « Oynatma Listesini Kaydet » tuşuna bas.
+              {tx("Paste a playlist link above, or press « Save Playlist » in the built-in browser.", "Yukarıya bir oynatma listesi linki yapıştır veya gömülü tarayıcıda « Oynatma Listesini Kaydet » tuşuna bas.")}
             </p>
           </div>
         ) : (
@@ -216,7 +217,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-white truncate">{pl.name}</p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
-                      {pl.trackCount > 0 ? `${pl.trackCount} parça` : "Çevrimiçi Liste"}
+                      {pl.trackCount > 0 ? tx(`${pl.trackCount} tracks`, `${pl.trackCount} parça`) : tx("Online Playlist", "Çevrimiçi Liste")}
                     </p>
                   </div>
                   <button
@@ -225,7 +226,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                       e.stopPropagation();
                       handleDelete(pl);
                     }}
-                    title="Listeyi Sil"
+                    title={tx("Delete Playlist", "Listeyi Sil")}
                     className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -242,9 +243,9 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
         {!selected ? (
           <div className="py-16 text-center space-y-2">
             <Headphones className="w-9 h-9 text-slate-500 mx-auto" />
-            <p className="text-sm font-semibold text-white">Online Oynatma Listesi Seçin</p>
+            <p className="text-sm font-semibold text-white">{tx("Choose an Online Playlist", "Online Oynatma Listesi Seçin")}</p>
             <p className="text-xs text-slate-400">
-              Soldan kayıtlı bir listeye tıklayarak tüm şarkıları indirmeden sırayla veya karışık dinleyebilirsin.
+              {tx("Click a saved playlist on the left to listen to all its songs in order or shuffled, without downloading.", "Soldan kayıtlı bir listeye tıklayarak tüm şarkıları indirmeden sırayla veya karışık dinleyebilirsin.")}
             </p>
           </div>
         ) : (
@@ -253,7 +254,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
               <div className="min-w-0">
                 <h2 className="text-base font-bold text-white truncate">{selected.name}</h2>
                 <p className="text-[11px] text-slate-400 truncate">
-                  {filteredEntries.length} parça · İndirmeden anında akış
+                  {filteredEntries.length}{tx(" tracks · Streams instantly, no download", " parça · İndirmeden anında akış")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -265,7 +266,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                       className="tk-btn-primary h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <Headphones className="w-3.5 h-3.5" />
-                      <span>Ses Olarak Dinle</span>
+                      <span>{tx("Listen as Audio", "Ses Olarak Dinle")}</span>
                     </button>
                     <button
                       type="button"
@@ -273,7 +274,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                       className="tk-btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <Film className="w-3.5 h-3.5" />
-                      <span>Video İzle</span>
+                      <span>{tx("Watch Video", "Video İzle")}</span>
                     </button>
                     <button
                       type="button"
@@ -281,23 +282,23 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                       className="tk-btn-accent h-8 px-3 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <Shuffle className="w-3.5 h-3.5" />
-                      <span>Karışık</span>
+                      <span>{tx("Shuffle", "Karışık")}</span>
                     </button>
                   </>
                 )}
                 <button
                   type="button"
                   onClick={() => onOpenInBrowser(selected.url)}
-                  title="Doğrudan TKPlay tarayıcısında aç"
+                  title={tx("Open in the TKPlay browser", "Doğrudan TKPlay tarayıcısında aç")}
                   className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                 >
                   <Compass className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Tarayıcıda Aç</span>
+                  <span>{tx("Open in Browser", "Tarayıcıda Aç")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onSendToDownloader(selected.url, true)}
-                  title="İndiriciye Gönder"
+                  title={tx("Send to Downloader", "İndiriciye Gönder")}
                   className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -305,7 +306,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => loadEntriesForPlaylist(selected, true)}
-                  title="Listeyi Yenile"
+                  title={tx("Refresh Playlist", "Listeyi Yenile")}
                   className="tk-btn-ghost h-8 px-2.5 rounded-lg text-xs cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingEntries ? "animate-spin" : ""}`} />
@@ -319,7 +320,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Listedeki şarkılarda ara..."
+                placeholder={tx("Search songs in the playlist...", "Listedeki şarkılarda ara...")}
                 className="tk-input w-full h-8 pl-8 pr-3 rounded-lg text-xs"
               />
             </div>
@@ -327,13 +328,13 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
             {loadingEntries ? (
               <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-400">
                 <Loader2 className="w-6 h-6 animate-spin" style={{ color: "var(--tk-primary)" }} />
-                <p className="text-xs">Liste parçaları çekiliyor...</p>
+                <p className="text-xs">{tx("Getting the tracks...", "Liste parçaları çekiliyor...")}</p>
               </div>
             ) : (
               <div className="max-h-[54vh] overflow-y-auto space-y-1 pr-1">
                 {filteredEntries.length === 0 ? (
                   <p className="text-xs text-slate-500 text-center py-10">
-                    Parça bulunamadı.
+                    {tx("No tracks found.", "Parça bulunamadı.")}
                   </p>
                 ) : (
                   <GrowingList items={filteredEntries}>
@@ -371,7 +372,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
                           e.stopPropagation();
                           onOpenInBrowser(entry.url);
                         }}
-                        title="Tarayıcıda Reklamsız Aç"
+                        title={tx("Open Ad-Free in Browser", "Tarayıcıda Reklamsız Aç")}
                         className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-300 hover:bg-white/10 shrink-0 cursor-pointer"
                       >
                         <Compass className="w-3.5 h-3.5" />

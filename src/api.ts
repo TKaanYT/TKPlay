@@ -170,6 +170,7 @@ export const api = {
   deletePlaylist: (playlistId: string) => invoke<void>("delete_playlist", { playlistId }),
   getPlaylistItems: (playlistId: string) =>
     invoke<LibraryItem[]>("get_playlist_items", { playlistId }),
+  getLanguage: () => invoke<string>("get_language"),
   getSettings: () => invoke<AppSettings>("get_settings"),
   saveSettings: (settings: AppSettings) => invoke<void>("save_settings", { settings }),
   revealInFolder: (path: string) => invoke<void>("reveal_in_folder", { path }),

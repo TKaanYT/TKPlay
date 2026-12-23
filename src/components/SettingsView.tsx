@@ -16,14 +16,16 @@ import {
   Search,
   ShieldAlert,
   Sliders,
+  Languages,
   Smartphone,
   Sparkles,
 } from "lucide-react";
 import { api } from "../api";
 import { MicrophoneSettingsPanel } from "./MicrophoneSettingsPanel";
 import { RemoteControlPanel } from "./RemoteControlPanel";
-import { ALL_THEMES, type ThemeCategory } from "../themes";
+import { ALL_THEMES, categoryLabel, type ThemeCategory } from "../themes";
 import type { AppSettings, EngineStatus, EngineUpdateProgress } from "../types";
+import { percent, tx } from "../i18n";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -36,14 +38,14 @@ interface SettingsViewProps {
   onNotify: (kind: "info" | "success" | "error", title: string, message: string) => void;
 }
 
-const CATEGORIES: ("Tümü" | "AMOLED" | ThemeCategory)[] = [
-  "Tümü",
+const CATEGORIES: ("All" | "AMOLED" | ThemeCategory)[] = [
+  "All",
   "AMOLED",
   "Tensura",
   "Neon",
-  "Doğa",
+  "Nature",
   "Minimal",
-  "Sıcak",
+  "Warm",
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -62,7 +64,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [updatingEngine, setUpdatingEngine] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [themeFilter, setThemeFilter] = useState<"Tümü" | "AMOLED" | ThemeCategory>("Tümü");
+  const [themeFilter, setThemeFilter] = useState<"All" | "AMOLED" | ThemeCategory>("All");
   const [themeSearch, setThemeSearch] = useState("");
 
   useEffect(() => {
@@ -73,22 +75,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setDraft(settings);
   }, [settings]);
 
-  // Her değişiklik anında uygulanır ve otomatik kaydedilir (App tarafında gecikmeli);
-  // "Kaydet"e basmayı unutmak ayarların kaybolmasına yol açmaz.
+  // Every change applies at once and is saved automatically (with a delay, in App);
+  // forgetting to press "Save" doesn't lose the settings.
   const updateDraft = (patch: Partial<AppSettings>, _livePreview = true) => {
     const next = { ...draft, ...patch };
     setDraft(next);
     onPreviewSettings(next);
   };
 
+  const handleLanguage = async (language: AppSettings["language"]) => {
+    if (language === draft.language) return;
+    try {
+      await onSaveSettings({ ...draft, language });
+      window.location.reload();
+    } catch (err) {
+      onNotify("error", tx("Couldn't Save", "Kaydedilemedi"), String(err));
+    }
+  };
+
   const filteredThemes = useMemo(() => {
     const q = themeSearch.trim().toLowerCase();
     return ALL_THEMES.filter((t) => {
       if (themeFilter === "AMOLED" && !t.isAmoled) return false;
-      if (themeFilter !== "Tümü" && themeFilter !== "AMOLED" && t.category !== themeFilter) {
+      if (themeFilter !== "All" && themeFilter !== "AMOLED" && t.category !== themeFilter) {
         return false;
       }
-      if (q && !t.name.toLowerCase().includes(q) && !t.category.toLowerCase().includes(q)) {
+      if (q && !t.name.toLowerCase().includes(q) && !categoryLabel(t.category).toLowerCase().includes(q)) {
         return false;
       }
       return true;
@@ -101,13 +113,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         directory: true,
         multiple: false,
         defaultPath: draft.downloadDir,
-        title: "TKPlay İndirme Klasörünü Seçin",
+        title: tx("Choose the TKPlay Download Folder", "TKPlay İndirme Klasörünü Seçin"),
       });
       if (typeof selected === "string" && selected.trim()) {
         updateDraft({ downloadDir: selected });
       }
     } catch (err) {
-      onNotify("error", "Klasör Seçilemedi", String(err));
+      onNotify("error", tx("Couldn't Choose Folder", "Klasör Seçilemedi"), String(err));
     }
   };
 
@@ -115,10 +127,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const selected = await open({
         multiple: false,
-        title: "Arka Plan Görseli Seçin",
+        title: tx("Choose a Background Picture", "Arka Plan Görseli Seçin"),
         filters: [
           {
-            name: "Görseller",
+            name: tx("Pictures", "Görseller"),
             extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"],
           },
         ],
@@ -128,10 +140,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setDraft(next);
         onPreviewSettings(next);
         await onSaveSettings(next);
-        onNotify("success", "Arka Plan Güncellendi", "Özel görsel arka planı uygulandı.");
+        onNotify("success", tx("Background Updated", "Arka Plan Güncellendi"), tx("Your picture is now the background.", "Özel görsel arka planı uygulandı."));
       }
     } catch (err) {
-      onNotify("error", "Görsel Seçilemedi", String(err));
+      onNotify("error", tx("Couldn't Choose Picture", "Görsel Seçilemedi"), String(err));
     }
   };
 
@@ -140,9 +152,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const ver = await api.updateYtDlpEngine();
       await onRefreshEngine();
-      onNotify("success", "Motor Güncellendi", `yt-dlp v${ver} sürümüne yükseltildi.`);
+      onNotify("success", tx("Engine Updated", "Motor Güncellendi"), tx(`yt-dlp was updated to v${ver}.`, `yt-dlp v${ver} sürümüne yükseltildi.`));
     } catch (err) {
-      onNotify("error", "Güncelleme Hatası", String(err));
+      onNotify("error", tx("Update Error", "Güncelleme Hatası"), String(err));
     } finally {
       setUpdatingEngine(false);
     }
@@ -152,19 +164,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const picked = await open({
         multiple: false,
-        title: "Yeni TKPlay Güncelleme Dosyasını Seçin (.exe)",
-        filters: [{ name: "TKPlay Kurulum Dosyası", extensions: ["exe"] }],
+        title: tx("Choose the New TKPlay Update File (.exe)", "Yeni TKPlay Güncelleme Dosyasını Seçin (.exe)"),
+        filters: [{ name: tx("TKPlay Setup File", "TKPlay Kurulum Dosyası"), extensions: ["exe"] }],
       });
       if (typeof picked === "string" && picked.trim()) {
         onNotify(
           "info",
-          "Güncelleme Başlatılıyor",
-          "Müziklerin ve listelerin korunarak yeni sürüm kurulacak..."
+          tx("Starting the Update", "Güncelleme Başlatılıyor"),
+          tx("The new version will be installed; your music and playlists are kept...", "Müziklerin ve listelerin korunarak yeni sürüm kurulacak...")
         );
         await api.launchInstallerUpgrade(picked);
       }
     } catch (err) {
-      onNotify("error", "Güncelleme Hatası", String(err));
+      onNotify("error", tx("Update Error", "Güncelleme Hatası"), String(err));
     }
   };
 
@@ -173,14 +185,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const dir = await open({
         directory: true,
         multiple: false,
-        title: "Veritabanı Yedeğinin Kaydedileceği Klasörü Seçin",
+        title: tx("Choose a Folder for the Database Backup", "Veritabanı Yedeğinin Kaydedileceği Klasörü Seçin"),
       });
       if (typeof dir === "string" && dir.trim()) {
         const dest = await api.backupDatabase(dir);
-        onNotify("success", "Yedek Alındı", `Veritabanı yedeği kaydedildi: ${dest}`);
+        onNotify("success", tx("Backup Saved", "Yedek Alındı"), tx(`The database backup was saved: ${dest}`, `Veritabanı yedeği kaydedildi: ${dest}`));
       }
     } catch (err) {
-      onNotify("error", "Yedekleme Hatası", String(err));
+      onNotify("error", tx("Backup Error", "Yedekleme Hatası"), String(err));
     }
   };
 
@@ -188,7 +200,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSaving(true);
     try {
       await onSaveSettings(draft);
-      onNotify("success", "Kaydedildi", "Tüm ayarlar uygulandı.");
+      onNotify("success", tx("Saved", "Kaydedildi"), tx("All settings are applied.", "Tüm ayarlar uygulandı."));
     } finally {
       setSaving(false);
     }
@@ -201,12 +213,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="inline-flex flex-wrap p-1 rounded-xl bg-white/[0.03] border border-white/[0.08] gap-1">
           {(
             [
-              { id: "themes", label: `Temalar (${ALL_THEMES.length})`, icon: <Palette className="w-3.5 h-3.5" /> },
-              { id: "appearance", label: "Arka Plan & Görünüm", icon: <ImageIcon className="w-3.5 h-3.5" /> },
-              { id: "downloads", label: "İndirme & Kuyruk", icon: <Download className="w-3.5 h-3.5" /> },
-              { id: "microphone", label: "Mikrofon & Ses", icon: <Mic className="w-3.5 h-3.5" /> },
-              { id: "engine", label: "Ciel Motoru", icon: <Cpu className="w-3.5 h-3.5" /> },
-              { id: "remote", label: "Mobil Kumanda", icon: <Smartphone className="w-3.5 h-3.5" /> },
+              { id: "themes", label: tx(`Themes (${ALL_THEMES.length})`, `Temalar (${ALL_THEMES.length})`), icon: <Palette className="w-3.5 h-3.5" /> },
+              { id: "appearance", label: tx("Background & Look", "Arka Plan & Görünüm"), icon: <ImageIcon className="w-3.5 h-3.5" /> },
+              { id: "downloads", label: tx("Downloads & Queue", "İndirme & Kuyruk"), icon: <Download className="w-3.5 h-3.5" /> },
+              { id: "microphone", label: tx("Microphone & Sound", "Mikrofon & Ses"), icon: <Mic className="w-3.5 h-3.5" /> },
+              { id: "engine", label: tx("Ciel Engine", "Ciel Motoru"), icon: <Cpu className="w-3.5 h-3.5" /> },
+              { id: "remote", label: tx("Mobile Remote", "Mobil Kumanda"), icon: <Smartphone className="w-3.5 h-3.5" /> },
             ] as const
           ).map((tab) => (
             <button
@@ -230,7 +242,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="tk-btn-primary h-9 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
         >
           <Save className="w-3.5 h-3.5" />
-          <span>{saving ? "Kaydediliyor..." : "Kaydet"}</span>
+          <span>{saving ? tx("Saving...", "Kaydediliyor...") : tx("Save", "Kaydet")}</span>
         </button>
       </div>
 
@@ -248,7 +260,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     themeFilter === cat ? "tk-chip-active" : "tk-chip"
                   }`}
                 >
-                  {cat}
+                  {categoryLabel(cat)}
                 </button>
               ))}
             </div>
@@ -260,7 +272,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   value={themeSearch}
                   onChange={(e) => setThemeSearch(e.target.value)}
-                  placeholder="Tema ara..."
+                  placeholder={tx("Search themes...", "Tema ara...")}
                   className="tk-input w-full h-8 pl-8 pr-3 rounded-lg text-xs"
                 />
               </div>
@@ -336,7 +348,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">{t.category}</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">{categoryLabel(t.category)}</p>
                 </button>
               );
             })}
@@ -347,25 +359,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* TAB 2: Background & Detailed UI Appearance */}
       {section === "appearance" && (
         <div className="space-y-4 max-w-4xl">
+          <section className="tk-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Languages className="w-4 h-4" style={{ color: "var(--tk-primary)" }} />
+                <span>Language / Dil</span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {tx(
+                  "The window reloads when you change it, so the playing music stops.",
+                  "Değiştirince pencere yeniden yüklenir; çalan müzik durur."
+                )}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {(
+                [
+                  { id: "auto", label: tx("Automatic", "Otomatik") },
+                  { id: "en", label: "English" },
+                  { id: "tr", label: "Türkçe" },
+                ] as const
+              ).map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => void handleLanguage(l.id)}
+                  className={`py-2.5 px-4 rounded-xl text-xs font-semibold cursor-pointer ${
+                    draft.language === l.id ? "tk-chip-active" : "tk-chip"
+                  }`}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
           <section className="tk-panel rounded-2xl p-5 space-y-4">
             <div>
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4" style={{ color: "var(--tk-primary)" }} />
-                <span>Arka Plan Seçimi</span>
+                <span>{tx("Background", "Arka Plan Seçimi")}</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Varsayılan Tensura arka planını kullanabilir, saf AMOLED siyahına geçebilir veya kendi duvar kağıdını seçebilirsin.
+                {tx("Use the default Tensura background, switch to pure AMOLED black, or choose your own wallpaper.", "Varsayılan Tensura arka planını kullanabilir, saf AMOLED siyahına geçebilir veya kendi duvar kağıdını seçebilirsin.")}
               </p>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {(
                 [
-                  { id: "tensura", label: "Tensura Çizimi" },
-                  { id: "theme", label: "Tema Parıltısı" },
-                  { id: "amoled", label: "Saf AMOLED" },
-                  { id: "solid", label: "Düz Renk" },
-                  { id: "image", label: "Özel Görsel" },
+                  { id: "tensura", label: tx("Tensura Drawing", "Tensura Çizimi") },
+                  { id: "theme", label: tx("Theme Glow", "Tema Parıltısı") },
+                  { id: "amoled", label: tx("Pure AMOLED", "Saf AMOLED") },
+                  { id: "solid", label: tx("Solid Color", "Düz Renk") },
+                  { id: "image", label: tx("Your Picture", "Özel Görsel") },
                 ] as const
               ).map((b) => (
                 <button
@@ -383,7 +430,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {draft.bgMode === "solid" && (
               <div className="flex items-center gap-3 p-3.5 rounded-xl bg-black/30 border border-white/10">
-                <label className="text-xs font-medium text-slate-300">Arka Plan Rengi:</label>
+                <label className="text-xs font-medium text-slate-300">{tx("Background Color:", "Arka Plan Rengi:")}</label>
                 <input
                   type="color"
                   value={draft.bgColor}
@@ -400,7 +447,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   readOnly
                   value={draft.bgImagePath}
-                  placeholder="Bilgisayardan duvar kağıdı seç..."
+                  placeholder={tx("Choose a wallpaper from this PC...", "Bilgisayardan duvar kağıdı seç...")}
                   className="tk-input flex-1 min-w-52 h-9 px-3 rounded-lg text-xs font-mono"
                 />
                 <button
@@ -408,7 +455,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={handleChooseBgImage}
                   className="tk-btn-primary h-9 px-4 rounded-lg text-xs cursor-pointer"
                 >
-                  Görsel Seç
+                  {tx("Choose Picture", "Görsel Seç")}
                 </button>
               </div>
             )}
@@ -417,7 +464,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div className="space-y-1.5">
                   <label className="text-xs text-slate-300 flex justify-between">
-                    <span>Arka Plan Bulanıklığı</span>
+                    <span>{tx("Background Blur", "Arka Plan Bulanıklığı")}</span>
                     <span className="font-mono text-white">{draft.bgBlur}px</span>
                   </label>
                   <input
@@ -431,8 +478,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs text-slate-300 flex justify-between">
-                    <span>Arka Plan Karartma</span>
-                    <span className="font-mono text-white">%{draft.bgDim}</span>
+                    <span>{tx("Background Dimming", "Arka Plan Karartma")}</span>
+                    <span className="font-mono text-white">{percent(draft.bgDim)}</span>
                   </label>
                   <input
                     type="range"
@@ -451,14 +498,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <section className="tk-panel rounded-2xl p-5 space-y-4">
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <Sliders className="w-4 h-4" style={{ color: "var(--tk-secondary)" }} />
-              <span>Detaylı Arayüz Özelleştirme</span>
+              <span>{tx("Detailed Interface Settings", "Detaylı Arayüz Özelleştirme")}</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-300 flex justify-between">
-                  <span>Panel / Kart Opaklığı</span>
-                  <span className="font-mono text-white">%{draft.cardOpacity}</span>
+                  <span>{tx("Panel / Card Opacity", "Panel / Kart Opaklığı")}</span>
+                  <span className="font-mono text-white">{percent(draft.cardOpacity)}</span>
                 </label>
                 <input
                   type="range"
@@ -471,13 +518,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Köşe Stili</label>
+                <label className="text-xs text-slate-400">{tx("Corner Style", "Köşe Stili")}</label>
                 <div className="grid grid-cols-3 gap-1">
                   {(
                     [
-                      { id: "sharp", label: "Keskin" },
-                      { id: "balanced", label: "Dengeli" },
-                      { id: "soft", label: "Yumuşak" },
+                      { id: "sharp", label: tx("Sharp", "Keskin") },
+                      { id: "balanced", label: tx("Balanced", "Dengeli") },
+                      { id: "soft", label: tx("Soft", "Yumuşak") },
                     ] as const
                   ).map((r) => (
                     <button
@@ -495,13 +542,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Arayüz Yoğunluğu</label>
+                <label className="text-xs text-slate-400">{tx("Interface Density", "Arayüz Yoğunluğu")}</label>
                 <div className="grid grid-cols-3 gap-1">
                   {(
                     [
-                      { id: "compact", label: "Kompakt" },
+                      { id: "compact", label: tx("Compact", "Kompakt") },
                       { id: "normal", label: "Normal" },
-                      { id: "spacious", label: "Ferah" },
+                      { id: "spacious", label: tx("Roomy", "Ferah") },
                     ] as const
                   ).map((d) => (
                     <button
@@ -522,8 +569,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer">
                 <div>
-                  <p className="text-xs font-medium text-white">Ortam Işık Efektleri</p>
-                  <p className="text-[11px] text-slate-400">Hafif tema parıltısı ve büyü çemberi</p>
+                  <p className="text-xs font-medium text-white">{tx("Ambient Light Effects", "Ortam Işık Efektleri")}</p>
+                  <p className="text-[11px] text-slate-400">{tx("A soft theme glow and the magic circle", "Hafif tema parıltısı ve büyü çemberi")}</p>
                 </div>
                 <input
                   type="checkbox"
@@ -535,8 +582,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer">
                 <div>
-                  <p className="text-xs font-medium text-white">Ciel Bildirimleri</p>
-                  <p className="text-[11px] text-slate-400">« Ciel » önekli durum bildirimleri</p>
+                  <p className="text-xs font-medium text-white">{tx("Ciel Notifications", "Ciel Bildirimleri")}</p>
+                  <p className="text-[11px] text-slate-400">{tx("Status messages that start with « Ciel »", "« Ciel » önekli durum bildirimleri")}</p>
                 </div>
                 <input
                   type="checkbox"
@@ -549,10 +596,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer sm:col-span-2">
                 <div>
                   <p className="text-xs font-medium text-white">
-                    Oynatıcıda Şarkı Kapak Resmi (Thumbnail)
+                    {tx("Song Cover in the Player (Thumbnail)", "Oynatıcıda Şarkı Kapak Resmi (Thumbnail)")}
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Çalan müziğin kendi kapak fotoğrafını (online ve yerel MP3/M4A/FLAC) oynatıcıda ve mini oynatıcıda gösterir
+                    {tx("Shows the song's own cover (online and local MP3/M4A/FLAC) in the player and mini player", "Çalan müziğin kendi kapak fotoğrafını (online ve yerel MP3/M4A/FLAC) oynatıcıda ve mini oynatıcıda gösterir")}
                   </p>
                 </div>
                 <input
@@ -569,8 +616,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
               <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer sm:col-span-2">
                 <div>
-                  <p className="text-xs font-medium text-white">Kapatınca Sistem Tepsisine İndir</p>
-                  <p className="text-[11px] text-slate-400">X'e basınca TKPlay kapanmaz; görev çubuğundan kaybolur, sağ alttaki küçük simgede çalmaya devam eder. Gizliyken bellek kullanımı düşürülür. Tamamen kapatmak için tepsi simgesine sağ tıklayıp Çıkış'ı seç.</p>
+                  <p className="text-xs font-medium text-white">{tx("Close to System Tray", "Kapatınca Sistem Tepsisine İndir")}</p>
+                  <p className="text-[11px] text-slate-400">{tx("Pressing X doesn't quit TKPlay. It leaves the taskbar and keeps playing from the small icon at the bottom right, using less memory while hidden. To quit fully, right-click the tray icon and choose Quit.", "X'e basınca TKPlay kapanmaz; görev çubuğundan kaybolur, sağ alttaki küçük simgede çalmaya devam eder. Gizliyken bellek kullanımı düşürülür. Tamamen kapatmak için tepsi simgesine sağ tıklayıp Çıkış'ı seç.")}</p>
                 </div>
                 <input
                   type="checkbox"
@@ -586,8 +633,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
               <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer sm:col-span-2">
                 <div>
-                  <p className="text-xs font-medium text-white">Küçültünce Sistem Tepsisine İndir</p>
-                  <p className="text-[11px] text-slate-400">Simge durumuna küçültünce görev çubuğunda durmak yerine sistem tepsisine iner.</p>
+                  <p className="text-xs font-medium text-white">{tx("Minimize to System Tray", "Küçültünce Sistem Tepsisine İndir")}</p>
+                  <p className="text-[11px] text-slate-400">{tx("When minimized, it goes to the system tray instead of the taskbar.", "Simge durumuna küçültünce görev çubuğunda durmak yerine sistem tepsisine iner.")}</p>
                 </div>
                 <input
                   type="checkbox"
@@ -610,7 +657,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {section === "downloads" && (
         <section className="tk-panel rounded-2xl p-5 space-y-5 max-w-4xl">
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">Varsayılan Kayıt Klasörü</label>
+            <label className="text-xs text-slate-400">{tx("Default Save Folder", "Varsayılan Kayıt Klasörü")}</label>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -624,14 +671,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="tk-btn-ghost h-10 px-4 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
                 <FolderOpen className="w-3.5 h-3.5" />
-                <span>Seç</span>
+                <span>{tx("Choose", "Seç")}</span>
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400">Varsayılan Video Kalitesi</label>
+              <label className="text-xs text-slate-400">{tx("Default Video Quality", "Varsayılan Video Kalitesi")}</label>
               <select
                 value={draft.defaultVideoHeight}
                 onChange={(e) => updateDraft({ defaultVideoHeight: Number(e.target.value) })}
@@ -646,29 +693,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400">İndirme Hız Limiti</label>
+              <label className="text-xs text-slate-400">{tx("Download Speed Limit", "İndirme Hız Limiti")}</label>
               <select
                 value={draft.speedLimit}
                 onChange={(e) => updateDraft({ speedLimit: e.target.value })}
                 className="tk-input w-full h-10 px-3 rounded-xl text-xs"
               >
-                <option value="">Sınırsız</option>
-                <option value="1M">1 MB/sn</option>
-                <option value="2M">2 MB/sn</option>
-                <option value="5M">5 MB/sn</option>
-                <option value="10M">10 MB/sn</option>
-                <option value="25M">25 MB/sn</option>
+                <option value="">{tx("Unlimited", "Sınırsız")}</option>
+                <option value="1M">{tx("1 MB/s", "1 MB/sn")}</option>
+                <option value="2M">{tx("2 MB/s", "2 MB/sn")}</option>
+                <option value="5M">{tx("5 MB/s", "5 MB/sn")}</option>
+                <option value="10M">{tx("10 MB/s", "10 MB/sn")}</option>
+                <option value="25M">{tx("25 MB/s", "25 MB/sn")}</option>
               </select>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-400">YouTube Giriş Çerezleri</label>
+              <label className="text-xs text-slate-400">{tx("YouTube Sign-in Cookies", "YouTube Giriş Çerezleri")}</label>
               <select
                 value={draft.cookiesBrowser}
                 onChange={(e) => updateDraft({ cookiesBrowser: e.target.value })}
                 className="tk-input w-full h-10 px-3 rounded-xl text-xs"
               >
-                <option value="">Kapalı (Genel Listeler)</option>
+                <option value="">{tx("Off (Public Playlists)", "Kapalı (Genel Listeler)")}</option>
                 <option value="edge">Microsoft Edge</option>
                 <option value="chrome">Google Chrome</option>
                 <option value="brave">Brave</option>
@@ -679,9 +726,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="space-y-1.5">
               <label className="text-xs text-slate-400 flex justify-between">
-                <span>Eşzamanlı İndirme</span>
+                <span>{tx("Downloads at the Same Time", "Eşzamanlı İndirme")}</span>
                 <span className="text-white font-semibold">
-                  {draft.maxConcurrentDownloads === 1 ? "1 (Sıralı)" : `${draft.maxConcurrentDownloads}x`}
+                  {draft.maxConcurrentDownloads === 1 ? tx("1 (One by One)", "1 (Sıralı)") : `${draft.maxConcurrentDownloads}x`}
                 </span>
               </label>
               <input
@@ -698,8 +745,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer">
               <div>
-                <p className="text-xs font-medium text-white">Akıllı Pano Algılayıcı</p>
-                <p className="text-[11px] text-slate-400">Kopyalanan linkleri üstte gösterir</p>
+                <p className="text-xs font-medium text-white">{tx("Smart Clipboard Watcher", "Akıllı Pano Algılayıcı")}</p>
+                <p className="text-[11px] text-slate-400">{tx("Shows links you copy at the top", "Kopyalanan linkleri üstte gösterir")}</p>
               </div>
               <input
                 type="checkbox"
@@ -711,8 +758,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer">
               <div>
-                <p className="text-xs font-medium text-white">Kapak Resmi & ID3 Etiketleri</p>
-                <p className="text-[11px] text-slate-400">Müziklere otomatik albüm kapağı gömer</p>
+                <p className="text-xs font-medium text-white">{tx("Cover Art & ID3 Tags", "Kapak Resmi & ID3 Etiketleri")}</p>
+                <p className="text-[11px] text-slate-400">{tx("Puts the album cover into music files automatically", "Müziklere otomatik albüm kapağı gömer")}</p>
               </div>
               <input
                 type="checkbox"
@@ -755,9 +802,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center gap-2.5">
               <Cpu className="w-4 h-4" style={{ color: "var(--tk-primary)" }} />
               <div>
-                <h3 className="text-sm font-semibold text-white">Ciel Medya Motoru</h3>
+                <h3 className="text-sm font-semibold text-white">{tx("Ciel Media Engine", "Ciel Medya Motoru")}</h3>
                 <p className="text-xs text-slate-400">
-                  yt-dlp güncellemelerini tek tıkla yükleyerek tüm sitelerle uyumu koruyun.
+                  {tx("Install yt-dlp updates with one click to keep all sites working.", "yt-dlp güncellemelerini tek tıkla yükleyerek tüm sitelerle uyumu koruyun.")}
                 </p>
               </div>
             </div>
@@ -772,7 +819,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ) : (
                 <RefreshCw className="w-3.5 h-3.5" />
               )}
-              <span>yt-dlp Güncelle</span>
+              <span>{tx("Update yt-dlp", "yt-dlp Güncelle")}</span>
             </button>
           </div>
 
@@ -780,7 +827,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="space-y-1.5 bg-black/30 p-3 rounded-xl border border-white/10">
               <div className="flex justify-between text-xs text-slate-200">
                 <span>{engineUpdate.message}</span>
-                <span className="font-mono">%{Math.round(engineUpdate.progress)}</span>
+                <span className="font-mono">{percent(engineUpdate.progress)}</span>
               </div>
               <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div
@@ -797,16 +844,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-slate-400">yt-dlp</span>
                 {engineStatus?.ytDlpAvailable ? (
                   <span className="text-emerald-400 flex items-center gap-1 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Aktif
+                    <CheckCircle2 className="w-3.5 h-3.5" />{tx(" Ready", " Aktif")}
                   </span>
                 ) : (
                   <span className="text-rose-400 flex items-center gap-1 font-medium">
-                    <ShieldAlert className="w-3.5 h-3.5" /> Yok
+                    <ShieldAlert className="w-3.5 h-3.5" />{tx(" None", " Yok")}
                   </span>
                 )}
               </div>
               <p className="text-xs font-mono text-white mt-1">
-                {engineStatus?.ytDlpVersion || "Bulunamadı"}
+                {engineStatus?.ytDlpVersion || tx("Not Found", "Bulunamadı")}
               </p>
             </div>
 
@@ -815,19 +862,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-slate-400">FFmpeg</span>
                 {engineStatus?.ffmpegAvailable ? (
                   <span className="text-emerald-400 flex items-center gap-1 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Aktif
+                    <CheckCircle2 className="w-3.5 h-3.5" />{tx(" Ready", " Aktif")}
                   </span>
                 ) : (
                   <span className="text-amber-400 flex items-center gap-1 font-medium">
-                    <ShieldAlert className="w-3.5 h-3.5" /> Eksik
+                    <ShieldAlert className="w-3.5 h-3.5" />{tx(" Missing", " Eksik")}
                   </span>
                 )}
               </div>
               <p className="text-xs font-mono text-white mt-1">
-                {engineStatus?.ffmpegVersion || "Bulunamadı"}
+                {engineStatus?.ffmpegVersion || tx("Not Found", "Bulunamadı")}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Yerel Rust Proxy Portu: {engineStatus?.proxyPort || "-"}
+                {tx("Local Rust Proxy Port: ", "Yerel Rust Proxy Portu: ")}{engineStatus?.proxyPort || "-"}
               </p>
             </div>
           </div>
@@ -838,25 +885,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h4 className="text-sm font-semibold text-white">
-                    Sürüm Güncelleme & Veri Koruma
+                    {tx("Updating & Keeping Your Data", "Sürüm Güncelleme & Veri Koruma")}
                   </h4>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
                     v{__APP_VERSION__}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Yeni kurulum dosyasını çalıştırdığında TKPlay mevcut kurulumun üzerine güncellenir; indirdiğin tüm müzikler, bağlı klasörler, özel listeler ve ayarların silinmez ve güncelleme öncesi otomatik veritabanı yedeği alınır.
+                  {tx("When you run a new setup file, TKPlay updates in place. Your music, linked folders, playlists and settings are kept, and the database is backed up before the update.", "Yeni kurulum dosyasını çalıştırdığında TKPlay mevcut kurulumun üzerine güncellenir; indirdiğin tüm müzikler, bağlı klasörler, özel listeler ve ayarların silinmez ve güncelleme öncesi otomatik veritabanı yedeği alınır.")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => api.openWindowsDefaultApps().catch(() => {})}
-                  title="Windows Varsayılan Uygulamalar ayarını açıp MP3/MP4 için TKPlay'i seçin"
+                  title={tx("Opens the Windows Default Apps settings, where you can choose TKPlay for MP3/MP4", "Windows Varsayılan Uygulamalar ayarını açıp MP3/MP4 için TKPlay'i seçin")}
                   className="tk-btn-ghost h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Sliders className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Varsayılan Oynatıcı Yap</span>
+                  <span>{tx("Make Default Player", "Varsayılan Oynatıcı Yap")}</span>
                 </button>
                 <button
                   type="button"
@@ -864,7 +911,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="tk-btn-primary h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Yeni Sürüm (.exe) ile Güncelle</span>
+                  <span>{tx("Update with a New Version (.exe)", "Yeni Sürüm (.exe) ile Güncelle")}</span>
                 </button>
                 <button
                   type="button"
@@ -872,7 +919,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="tk-btn-ghost h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>Veritabanını Yedekle</span>
+                  <span>{tx("Back Up Database", "Veritabanını Yedekle")}</span>
                 </button>
               </div>
             </div>

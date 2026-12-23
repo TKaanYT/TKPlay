@@ -28,7 +28,7 @@ winget install Gyan.FFmpeg
 
 > Windows SmartScreen may warn you because the installer is not code-signed. Click **More info → Run anyway**.
 
-The app itself is in Turkish.
+The app is in English and Turkish. It follows your Windows language, and you can change it in **Settings & Themes → Background & Look**.
 
 ## Features
 
@@ -55,8 +55,9 @@ The app itself is in Turkish.
 
 An Android version is being made and tested. It is not available to download yet, and its code is not in this repository. Progress is shared here with each update.
 
-**As of version 1.8.17:**
+**As of version 1.8.18:**
 
+- It is getting English and Turkish, like the PC version.
 - The playing song shows in the notifications and on the lock screen, with its cover and controls.
 - When nothing is playing and you switch to another app, it closes itself. When you come back, the same song continues where it stopped.
 - Battery use is much lower, both while playing and while paused.

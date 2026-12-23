@@ -20,6 +20,7 @@ import {
 import { api } from "../api";
 import type { AppSettings, RecognizedTrack } from "../types";
 import { MEDIA_EXTENSIONS } from "../utils";
+import { tx } from "../i18n";
 
 interface SongRecognizerViewProps {
   settings: AppSettings;
@@ -96,7 +97,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
   const [currentDb, setCurrentDb] = useState(-60);
   const [micDevices, setMicDevices] = useState<{ deviceId: string; label: string }[]>([]);
   const [statusText, setStatusText] = useState(
-    "Mikrofonu veya bilgisayarı dinleyin ya da bir video/ses dosyası seçin."
+    tx("Listen to the microphone or this PC, or choose a video/audio file.", "Mikrofonu veya bilgisayarı dinleyin ya da bir video/ses dosyası seçin.")
   );
   const [result, setResult] = useState<RecognizedTrack | null>(null);
   const [history, setHistory] = useState<RecognizedTrack[]>(() => loadHistory());
@@ -124,7 +125,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
           .filter((d) => d.kind === "audioinput")
           .map((d, idx) => ({
             deviceId: d.deviceId,
-            label: d.label || `Mikrofon ${idx + 1}`,
+            label: d.label || tx(`Microphone ${idx + 1}`, `Mikrofon ${idx + 1}`),
           }))
       );
     } catch {
@@ -199,7 +200,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
 
       inFlightRef.current = true;
       setAnalyzing(true);
-      setStatusText(`Ciel ses parmak izini analiz ediyor (${sec} sn)...`);
+      setStatusText(tx(`Ciel is reading the sound fingerprint (${sec} s)...`, `Ciel ses parmak izini analiz ediyor (${sec} sn)...`));
 
       try {
         const base64 = int16ChunksToBase64(chunksRef.current);
@@ -213,22 +214,22 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
         if (res.matched) {
           cleanupAudio();
           recordHit(res);
-          setStatusText(`Bulundu: ${res.artist} — ${res.title}`);
-          onNotify("success", "Şarkı Bulundu", `${res.artist} — ${res.title}`);
+          setStatusText(tx(`Found: ${res.artist} — ${res.title}`, `Bulundu: ${res.artist} — ${res.title}`));
+          onNotify("success", tx("Song Found", "Şarkı Bulundu"), `${res.artist} — ${res.title}`);
         } else if (isFinal) {
           cleanupAudio();
           setStatusText(
-            "Eşleşen şarkı bulunamadı. Müziğe daha yakın tutup tekrar deneyebilirsiniz."
+            tx("No matching song found. Hold it closer to the music and try again.", "Eşleşen şarkı bulunamadı. Müziğe daha yakın tutup tekrar deneyebilirsiniz.")
           );
-          onNotify("info", "Eşleşme Bulunamadı", "Ses net değil veya veritabanında yok.");
+          onNotify("info", tx("No Match", "Eşleşme Bulunamadı"), tx("The sound isn't clear or the song isn't in the database.", "Ses net değil veya veritabanında yok."));
         } else {
-          setStatusText(`Dinleniyor... (${sec} sn, daha fazla ses toplanıyor)`);
+          setStatusText(tx(`Listening... (${sec} s, collecting more sound)`, `Dinleniyor... (${sec} sn, daha fazla ses toplanıyor)`));
         }
       } catch (err) {
         if (isFinal) {
           cleanupAudio();
-          setStatusText(`Tanıma hatası: ${String(err)}`);
-          onNotify("error", "Tanıma Hatası", String(err));
+          setStatusText(tx(`Recognition error: ${String(err)}`, `Tanıma hatası: ${String(err)}`));
+          onNotify("error", tx("Recognition Error", "Tanıma Hatası"), String(err));
         }
       } finally {
         inFlightRef.current = false;
@@ -241,14 +242,14 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
   const startListening = async () => {
     if (listening) {
       cleanupAudio();
-      setStatusText("Dinleme durduruldu.");
+      setStatusText(tx("Listening stopped.", "Dinleme durduruldu."));
       return;
     }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      const msg = "Bu ortamda mikrofon erişimi desteklenmiyor.";
+      const msg = tx("Microphone access isn't supported here.", "Bu ortamda mikrofon erişimi desteklenmiyor.");
       setStatusText(msg);
-      onNotify("error", "Mikrofon Hatası", msg);
+      onNotify("error", tx("Microphone Error", "Mikrofon Hatası"), msg);
       return;
     }
 
@@ -330,7 +331,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
       setListening(true);
       setElapsedSec(0);
       setResult(null);
-      setStatusText("Dinleniyor... Müziği mikrofona yaklaştırın.");
+      setStatusText(tx("Listening... Bring the music close to the microphone.", "Dinleniyor... Müziği mikrofona yaklaştırın."));
 
       const startedAt = Date.now();
       timerRef.current = window.setInterval(() => {
@@ -349,23 +350,23 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
     } catch (err) {
       cleanupAudio();
       const msg =
-        "Mikrofon açılamadı. Windows mikrofon izinlerini kontrol edip tekrar deneyin.";
+        tx("Couldn't open the microphone. Check the Windows microphone permissions and try again.", "Mikrofon açılamadı. Windows mikrofon izinlerini kontrol edip tekrar deneyin.");
       setStatusText(`${msg} (${String(err)})`);
-      onNotify("error", "Mikrofon İzni", msg);
+      onNotify("error", tx("Microphone Permission", "Mikrofon İzni"), msg);
     }
   };
 
   const listenToComputer = async () => {
     if (listening) {
       cleanupAudio();
-      setStatusText("Dinleme durduruldu.");
+      setStatusText(tx("Listening stopped.", "Dinleme durduruldu."));
       return;
     }
     const run = ++runRef.current;
     setListening(true);
     setElapsedSec(0);
     setResult(null);
-    setStatusText("Bilgisayarda çalan ses dinleniyor...");
+    setStatusText(tx("Listening to the sound playing on this PC...", "Bilgisayarda çalan ses dinleniyor..."));
     const startedAt = Date.now();
     timerRef.current = window.setInterval(
       () => setElapsedSec(Math.min(12, Math.floor((Date.now() - startedAt) / 1000))),
@@ -378,16 +379,16 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
     } catch (err) {
       error = String(err);
     }
-    // Bu sırada durdurulduysa ya da sekmeden çıkıldıysa sonucu yok say.
+    // If it was stopped or the tab was left meanwhile, ignore the result.
     if (run !== runRef.current) return;
     cleanupAudio();
     if (res?.matched) {
       recordHit(res);
-      setStatusText(`Bulundu: ${res.artist} — ${res.title}`);
-      onNotify("success", "Şarkı Bulundu", `${res.artist} — ${res.title}`);
+      setStatusText(tx(`Found: ${res.artist} — ${res.title}`, `Bulundu: ${res.artist} — ${res.title}`));
+      onNotify("success", tx("Song Found", "Şarkı Bulundu"), `${res.artist} — ${res.title}`);
     } else {
-      setStatusText(error || "Eşleşen şarkı bulunamadı. Müziğin net duyulduğu bir yerde tekrar deneyin.");
-      onNotify(error ? "error" : "info", "Eşleşme Bulunamadı", error || "Ses net değil veya veritabanında yok.");
+      setStatusText(error || tx("No matching song found. Try again where the music is clear.", "Eşleşen şarkı bulunamadı. Müziğin net duyulduğu bir yerde tekrar deneyin."));
+      onNotify(error ? "error" : "info", tx("No Match", "Eşleşme Bulunamadı"), error || tx("The sound isn't clear or the song isn't in the database.", "Ses net değil veya veritabanında yok."));
     }
   };
 
@@ -396,10 +397,10 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
     try {
       const selected = await openDialog({
         multiple: false,
-        title: "Şarkısını bulmak istediğiniz video veya ses dosyasını seçin",
+        title: tx("Choose the video or audio file to find its song", "Şarkısını bulmak istediğiniz video veya ses dosyasını seçin"),
         filters: [
           {
-            name: "Ses & Video Dosyaları",
+            name: tx("Audio & Video Files", "Ses & Video Dosyaları"),
             extensions: MEDIA_EXTENSIONS,
           },
         ],
@@ -407,19 +408,19 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
       if (!selected || typeof selected !== "string") return;
 
       setAnalyzing(true);
-      setStatusText("Dosya sesi analiz ediliyor...");
+      setStatusText(tx("Analyzing the file's sound...", "Dosya sesi analiz ediliyor..."));
       const res = await api.recognizeMediaFile(selected);
       if (res.matched) {
         recordHit(res);
-        setStatusText(`Dosyadan bulundu: ${res.artist} — ${res.title}`);
-        onNotify("success", "Şarkı Bulundu", `${res.artist} — ${res.title}`);
+        setStatusText(tx(`Found in the file: ${res.artist} — ${res.title}`, `Dosyadan bulundu: ${res.artist} — ${res.title}`));
+        onNotify("success", tx("Song Found", "Şarkı Bulundu"), `${res.artist} — ${res.title}`);
       } else {
-        setStatusText("Dosyadaki ses parmak izi Shazam veritabanında eşleşmedi.");
-        onNotify("info", "Bulunamadı", "Dosyadaki parça tanınamadı.");
+        setStatusText(tx("The file's sound didn't match anything in Shazam.", "Dosyadaki ses parmak izi Shazam veritabanında eşleşmedi."));
+        onNotify("info", tx("Not Found", "Bulunamadı"), tx("The track in the file wasn't recognized.", "Dosyadaki parça tanınamadı."));
       }
     } catch (err) {
-      setStatusText(`Dosya analizi hatası: ${String(err)}`);
-      onNotify("error", "Dosya Tanıma Hatası", String(err));
+      setStatusText(tx(`File analysis error: ${String(err)}`, `Dosya analizi hatası: ${String(err)}`));
+      onNotify("error", tx("File Recognition Error", "Dosya Tanıma Hatası"), String(err));
     } finally {
       setAnalyzing(false);
     }
@@ -436,14 +437,14 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
       <div className="tk-panel rounded-2xl p-6 sm:p-8 flex flex-col items-center text-center space-y-5 relative overflow-hidden">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-300">
           <Radio className="w-4 h-4" />
-          <span>Ciel Akustik Radar · Shazam Motoru</span>
+          <span>{tx("Ciel Acoustic Radar · Shazam Engine", "Ciel Akustik Radar · Shazam Motoru")}</span>
         </div>
 
         <div className="flex gap-1.5 p-1 rounded-xl bg-black/30 border border-white/10">
           {(
             [
-              ["mic", "Mikrofonu Dinle", Mic],
-              ["system", "Bilgisayarı Dinle", MonitorSpeaker],
+              ["mic", tx("Listen to Microphone", "Mikrofonu Dinle"), Mic],
+              ["system", tx("Listen to This PC", "Bilgisayarı Dinle"), MonitorSpeaker],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -496,12 +497,12 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
             {listening ? (
               <>
                 <Square className="w-8 h-8 fill-current" />
-                <span className="text-xs font-bold">{elapsedSec} / 12 sn</span>
+                <span className="text-xs font-bold">{elapsedSec}{tx(" / 12 s", " / 12 sn")}</span>
               </>
             ) : analyzing ? (
               <>
                 <Loader2 className="w-8 h-8 animate-spin" />
-                <span className="text-xs font-bold">Analiz...</span>
+                <span className="text-xs font-bold">{tx("Analyzing...", "Analiz...")}</span>
               </>
             ) : (
               <>
@@ -510,7 +511,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
                 ) : (
                   <MonitorSpeaker className="w-9 h-9" />
                 )}
-                <span className="text-xs font-bold">Dinle</span>
+                <span className="text-xs font-bold">{tx("Listen", "Dinle")}</span>
               </>
             )}
           </button>
@@ -528,8 +529,8 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
                 }
               >
                 {currentDb >= settings.micThresholdDb
-                  ? "Ses alınıyor"
-                  : "Ses düşük — mikrofona yaklaştırın"}
+                  ? tx("Getting sound", "Ses alınıyor")
+                  : tx("Quiet: move it closer to the microphone", "Ses düşük — mikrofona yaklaştırın")}
               </span>
               <span className="text-slate-300">{currentDb.toFixed(1)} dB</span>
             </div>
@@ -559,10 +560,10 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
             value={settings.micDeviceId}
             onChange={(e) => onUpdateSettings({ micDeviceId: e.target.value })}
             disabled={listening}
-            title="Kullanılacak mikrofon"
+            title={tx("Microphone to use", "Kullanılacak mikrofon")}
             className="tk-input h-10 max-w-[230px] rounded-xl px-3 text-xs bg-slate-950/90 text-slate-200 disabled:opacity-50"
           >
-            <option value="">Varsayılan Mikrofon</option>
+            <option value="">{tx("Default Microphone", "Varsayılan Mikrofon")}</option>
             {micDevices.map((d) => (
               <option key={d.deviceId} value={d.deviceId}>
                 {d.label}
@@ -576,7 +577,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
             className="tk-btn-ghost h-10 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
           >
             <Settings className="w-4 h-4 text-cyan-300" />
-            <span>Mikrofon Ayarları & Test</span>
+            <span>{tx("Microphone Settings & Test", "Mikrofon Ayarları & Test")}</span>
           </button>
             </>
           )}
@@ -588,7 +589,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
             className="tk-btn-ghost h-10 px-4 rounded-xl text-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <FileAudio className="w-4 h-4 text-cyan-300" />
-            <span>Video / Ses Dosyasından Bul</span>
+            <span>{tx("Find from a Video / Audio File", "Video / Ses Dosyasından Bul")}</span>
           </button>
         </div>
       </div>
@@ -612,24 +613,24 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex items-center gap-2 text-[11px] text-amber-300 font-semibold">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Eşleşme Bulundu</span>
+                <span>{tx("Match Found", "Eşleşme Bulundu")}</span>
               </div>
               <h3 className="text-xl font-bold text-white truncate">{result.title}</h3>
               <p className="text-sm text-cyan-200 font-medium truncate">{result.artist}</p>
               <div className="flex flex-wrap gap-2 text-[11px] text-slate-400 pt-1">
                 {result.album && (
                   <span className="px-2 py-0.5 rounded-md bg-white/[0.06]">
-                    Albüm: {result.album}
+                    {tx("Album: ", "Albüm: ")}{result.album}
                   </span>
                 )}
                 {result.releaseYear && (
                   <span className="px-2 py-0.5 rounded-md bg-white/[0.06]">
-                    Yıl: {result.releaseYear}
+                    {tx("Year: ", "Yıl: ")}{result.releaseYear}
                   </span>
                 )}
                 {result.genre && (
                   <span className="px-2 py-0.5 rounded-md bg-white/[0.06]">
-                    Tür: {result.genre}
+                    {tx("Genre: ", "Tür: ")}{result.genre}
                   </span>
                 )}
               </div>
@@ -644,7 +645,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
               className="tk-btn-primary h-9 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>İndiriciye Gönder</span>
+              <span>{tx("Send to Downloader", "İndiriciye Gönder")}</span>
             </button>
             <button
               type="button"
@@ -652,7 +653,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
               className="tk-btn-accent h-9 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Oynatıcıda Çal</span>
+              <span>{tx("Play in Player", "Oynatıcıda Çal")}</span>
             </button>
             <button
               type="button"
@@ -660,7 +661,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
               className="tk-btn-ghost h-9 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5" />
-              <span>Tarayıcıda Ara</span>
+              <span>{tx("Search in Browser", "Tarayıcıda Ara")}</span>
             </button>
             {result.shazamUrl && (
               <a
@@ -679,7 +680,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
                 onClick={() => setShowLyrics((v) => !v)}
                 className="tk-btn-ghost h-9 px-3 rounded-xl text-xs cursor-pointer ml-auto"
               >
-                {showLyrics ? "Sözleri Gizle" : "Sözleri Göster"}
+                {showLyrics ? tx("Hide Lyrics", "Sözleri Gizle") : tx("Show Lyrics", "Sözleri Göster")}
               </button>
             )}
           </div>
@@ -700,7 +701,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
               <History className="w-4 h-4 text-cyan-300" />
-              <span>Son Bulunan Şarkılar ({history.length})</span>
+              <span>{tx("Recently Found Songs (", "Son Bulunan Şarkılar (")}{history.length})</span>
             </div>
             <button
               type="button"
@@ -708,7 +709,7 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
               className="text-[11px] text-slate-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Geçmişi Temizle</span>
+              <span>{tx("Clear History", "Geçmişi Temizle")}</span>
             </button>
           </div>
 
@@ -737,20 +738,20 @@ export const SongRecognizerView: React.FC<SongRecognizerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendToDownloader(item.youtubeQuery)}
-                    title="İndiriciye Gönder"
+                    title={tx("Send to Downloader", "İndiriciye Gönder")}
                     className="tk-btn-ghost h-8 px-2.5 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer"
                   >
                     <Download className="w-3 h-3" />
-                    <span>İndir</span>
+                    <span>{tx("Download", "İndir")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void onPlayInPlayer(item.youtubeQuery)}
-                    title="Oynatıcıda Çal"
+                    title={tx("Play in Player", "Oynatıcıda Çal")}
                     className="tk-btn-ghost h-8 px-2.5 rounded-lg text-[11px] flex items-center gap-1 cursor-pointer"
                   >
                     <Play className="w-3 h-3" />
-                    <span>Çal</span>
+                    <span>{tx("Play", "Çal")}</span>
                   </button>
                 </div>
               </div>

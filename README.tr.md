@@ -10,7 +10,7 @@
 
 [English](README.md)
 
-![Oynatıcı](screenshots/player.png)
+![Oynatıcı](screenshots/tr/player.png)
 
 </div>
 
@@ -25,6 +25,8 @@ winget install Gyan.FFmpeg
 ```
 
 > Kurulum dosyası imzalı olmadığı için Windows SmartScreen uyarı verebilir. **Ek bilgi → Yine de çalıştır**'a bas.
+
+Uygulama Türkçe ve İngilizce. Windows dilini kullanır; **Ayarlar & Temalar → Arka Plan & Görünüm** bölümünden değiştirebilirsin.
 
 ## Özellikler
 
@@ -41,18 +43,19 @@ winget install Gyan.FFmpeg
 
 | Ses Stüdyosu | İndirici |
 |---|---|
-| ![Ses Stüdyosu](screenshots/studio.png) | ![İndirici](screenshots/downloader.png) |
+| ![Ses Stüdyosu](screenshots/tr/studio.png) | ![İndirici](screenshots/tr/downloader.png) |
 
 | Telif Kontrolü | Temalar |
 |---|---|
-| ![Telif Kontrolü](screenshots/copyright.png) | ![Temalar](screenshots/themes.png) |
+| ![Telif Kontrolü](screenshots/tr/copyright.png) | ![Temalar](screenshots/tr/themes.png) |
 
 ## Mobil Haberleri
 
 Android sürümü hazırlanıyor ve deneniyor. Henüz indirilemiyor ve kodu bu depoda yok. İlerleme her güncellemede burada paylaşılır.
 
-**1.8.17 sürümü itibarıyla:**
+**1.8.18 sürümü itibarıyla:**
 
+- Bilgisayar sürümü gibi İngilizce ve Türkçe dil desteği ekleniyor.
 - Çalan şarkı, kapağı ve düğmeleriyle bildirimlerde ve kilit ekranında görünüyor.
 - Bir şey çalmıyorken başka uygulamaya geçince kendini kapatıyor. Dönünce aynı şarkı kaldığı yerden sürüyor.
 - Çalarken de duraklatılmışken de pil kullanımı çok daha düşük.

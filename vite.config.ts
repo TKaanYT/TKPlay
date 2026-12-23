@@ -7,7 +7,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
-  // Sürüm yazısı package.json'dan gelir; her sürümde elle güncellemek gerekmez.
+  // The version text comes from package.json, so it doesn't need a manual update for each release.
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   clearScreen: false,
   server: {

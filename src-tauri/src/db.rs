@@ -8,13 +8,13 @@ use std::path::Path;
 use std::sync::Mutex;
 use uuid::Uuid;
 
-/// Açık veritabanının tutarlı kopyası (WAL'daki son yazılanlar dahil; düz dosya kopyası bunları kaçırır).
+/// A consistent copy of the open database (including the latest writes in the WAL, which a plain file copy misses).
 fn backup_connection(conn: &Connection, target: &Path) -> Result<(), String> {
     let tmp = target.with_extension("tmp-yedek");
     let _ = std::fs::remove_file(&tmp);
     conn.execute("VACUUM INTO ?1", params![tmp.to_string_lossy()])
-        .map_err(|e| format!("Yedekleme başarısız: {e}"))?;
-    std::fs::rename(&tmp, target).map_err(|e| format!("Yedekleme başarısız: {e}"))
+        .map_err(|e| tx!("Backup failed: {e}", "Yedekleme başarısız: {e}"))?;
+    std::fs::rename(&tmp, target).map_err(|e| tx!("Backup failed: {e}", "Yedekleme başarısız: {e}"))
 }
 
 pub struct Database {
@@ -25,11 +25,11 @@ impl Database {
     pub fn new(db_path: &Path) -> Result<Self, String> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Veritabanı dizini oluşturulamadı: {e}"))?;
+                .map_err(|e| tx!("Couldn't create the database folder: {e}", "Veritabanı dizini oluşturulamadı: {e}"))?;
         }
 
         let conn = Connection::open(db_path)
-            .map_err(|e| format!("SQLite veritabanı açılamadı: {e}"))?;
+            .map_err(|e| tx!("Couldn't open the SQLite database: {e}", "SQLite veritabanı açılamadı: {e}"))?;
 
         conn.execute_batch(
             "
@@ -97,7 +97,7 @@ impl Database {
                 name TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
                 version TEXT NOT NULL DEFAULT '1.0.0',
-                author TEXT NOT NULL DEFAULT 'Kullanıcı',
+                author TEXT NOT NULL DEFAULT 'User',
                 match_pattern TEXT NOT NULL DEFAULT '*',
                 js_code TEXT NOT NULL DEFAULT '',
                 css_code TEXT NOT NULL DEFAULT '',
@@ -127,7 +127,7 @@ impl Database {
             );
             ",
         )
-        .map_err(|e| format!("Veritabanı tabloları oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create the database tables: {e}", "Veritabanı tabloları oluşturulamadı: {e}"))?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -170,7 +170,7 @@ impl Database {
         backup_connection(&conn, target)
     }
 
-    /// Dosya aynı bağlantıdan mı indirilmişti?
+    /// Was the file downloaded from the same link?
     pub fn is_download_of(&self, file_path: &str, source_url: &str) -> bool {
         let Ok(conn) = self.conn.lock() else {
             return false;
@@ -183,7 +183,7 @@ impl Database {
         .is_ok()
     }
 
-    /// Kaydın kimliğini döndürür; dosya zaten kayıtlıysa bu, eski kaydın kimliğidir.
+    /// Returns the record's id; if the file was already saved, this is the old record's id.
     pub fn upsert_library_item(&self, item: &LibraryItem) -> Result<String, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.query_row(
@@ -222,7 +222,7 @@ impl Database {
             ],
             |r| r.get(0),
         )
-        .map_err(|e| format!("Kütüphane kaydı yapılamadı: {e}"))
+        .map_err(|e| tx!("Couldn't save to the library: {e}", "Kütüphane kaydı yapılamadı: {e}"))
     }
 
     pub fn list_library(&self) -> Result<Vec<LibraryItem>, String> {
@@ -500,7 +500,7 @@ impl Database {
              ON CONFLICT(folder_path) DO UPDATE SET name = excluded.name",
             params![id, name, folder_path, added_at],
         )
-        .map_err(|e| format!("Klasör bağlanamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't link the folder: {e}", "Klasör bağlanamadı: {e}"))?;
 
         let (real_id, real_name, real_path, real_added): (String, String, String, String) = conn
             .query_row(
@@ -568,7 +568,7 @@ impl Database {
                track_count = excluded.track_count",
             params![id, name, url, thumbnail, track_count as i64, added_at],
         )
-        .map_err(|e| format!("Online liste kaydedilemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't save the online playlist: {e}", "Online liste kaydedilemedi: {e}"))?;
 
         let row = conn
             .query_row(
@@ -686,7 +686,7 @@ impl Database {
                 ext.created_at,
             ],
         )
-        .map_err(|e| format!("Eklenti kaydedilemedi: {e}"))?;
+        .map_err(|e| tx!("Couldn't save the extension: {e}", "Eklenti kaydedilemedi: {e}"))?;
         Ok(ext.clone())
     }
 
@@ -721,7 +721,7 @@ impl Database {
                     ext.created_at,
                 ],
             )
-            .map_err(|e| format!("Yerleşik eklenti yüklenemedi: {e}"))?;
+            .map_err(|e| tx!("Couldn't load a built-in extension: {e}", "Yerleşik eklenti yüklenemedi: {e}"))?;
         }
         Ok(())
     }
@@ -777,7 +777,7 @@ impl Database {
     pub fn create_custom_playlist(&self, name: &str) -> Result<CustomFolderPlaylist, String> {
         let clean = name.trim();
         if clean.is_empty() {
-            return Err("Liste adı boş olamaz.".into());
+            return Err(tx!("The playlist name can't be empty.", "Liste adı boş olamaz."));
         }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let id = Uuid::new_v4().to_string();
@@ -786,7 +786,7 @@ impl Database {
             "INSERT INTO custom_playlists (id, name, created_at) VALUES (?1, ?2, ?3)",
             params![id, clean, created_at],
         )
-        .map_err(|e| format!("Liste oluşturulamadı: {e}"))?;
+        .map_err(|e| tx!("Couldn't create the playlist: {e}", "Liste oluşturulamadı: {e}"))?;
         Ok(CustomFolderPlaylist {
             id,
             name: clean.to_string(),
@@ -829,7 +829,7 @@ impl Database {
                         now,
                     ],
                 )
-                .map_err(|e| format!("Şarkı eklenemedi: {e}"))?;
+                .map_err(|e| tx!("Couldn't add the song: {e}", "Şarkı eklenemedi: {e}"))?;
             inserted += n;
         }
         tx.commit().map_err(|e| e.to_string())?;

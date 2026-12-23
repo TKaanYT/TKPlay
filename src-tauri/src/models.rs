@@ -4,6 +4,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_language() -> String {
+    "auto".to_string()
+}
+
 fn default_theme_id() -> String {
     "ciel-tempest".to_string()
 }
@@ -374,6 +378,9 @@ pub struct EngineUpdateProgress {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
+    /// "auto" (Windows language), "en" or "tr".
+    #[serde(default = "default_language")]
+    pub language: String,
     pub download_dir: String,
     pub max_concurrent_downloads: u32,
     pub default_mode: String,
@@ -414,13 +421,13 @@ pub struct AppSettings {
     pub ui_density: String,
     #[serde(default = "default_true")]
     pub show_player_thumbnail: bool,
-    /// Pencere kapatılınca (X) uygulama kapanmaz, sistem tepsisine iner.
+    /// Closing the window (X) doesn't quit the app; it goes to the system tray.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
-    /// Simge durumuna küçültülünce görev çubuğu yerine sistem tepsisine iner.
+    /// Minimizing goes to the system tray instead of the taskbar.
     #[serde(default)]
     pub minimize_to_tray: bool,
-    /// Aynı Wi-Fi'deki telefondan uzaktan kumanda (varsayılan kapalı).
+    /// Remote control from a phone on the same Wi-Fi (off by default).
     #[serde(default)]
     pub remote_enabled: bool,
     #[serde(default = "default_remote_port")]
@@ -459,6 +466,7 @@ impl Default for AppSettings {
             .to_string();
 
         Self {
+            language: default_language(),
             download_dir,
             max_concurrent_downloads: 1,
             default_mode: "audio".to_string(),
