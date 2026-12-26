@@ -1,6 +1,6 @@
 [package]
 name = "tkplay"
-version = "1.8.20"
+version = "1.8.21"
 description = "TKPlay: a music and video player, downloader and built-in browser for Windows"
 authors = ["TKPlay"]
 edition = "2021"

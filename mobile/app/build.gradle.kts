@@ -1,16 +1,11 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-// The signing key is kept outside the project; without the same key an update can't be installed over the old version.
-val keystore = Properties().apply {
-    val f = file("${System.getProperty("user.home")}/.tkplay-keys/android.properties")
-    if (f.exists()) f.inputStream().use(::load)
-}
+// The signing key comes from the environment; without the same key an update can't be installed over the old version.
+val storePath: String? = System.getenv("TKPLAY_STORE_FILE")
 
 android {
     namespace = "com.tkplay.mobile"
@@ -21,16 +16,16 @@ android {
         applicationId = "com.tkplay.mobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10820
-        versionName = "1.8.20"
+        versionCode = 10821
+        versionName = "1.8.21"
     }
 
     signingConfigs {
-        if (keystore.isNotEmpty()) create("release") {
-            storeFile = file(keystore.getProperty("storeFile"))
-            storePassword = keystore.getProperty("password")
-            keyAlias = keystore.getProperty("alias")
-            keyPassword = keystore.getProperty("password")
+        if (storePath != null) create("release") {
+            storeFile = file(storePath)
+            storePassword = System.getenv("TKPLAY_STORE_PASSWORD")
+            keyAlias = System.getenv("TKPLAY_STORE_ALIAS")
+            keyPassword = System.getenv("TKPLAY_STORE_PASSWORD")
         }
     }
 
