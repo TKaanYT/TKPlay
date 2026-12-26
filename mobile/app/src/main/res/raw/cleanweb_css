@@ -1,0 +1,10 @@
+[id*="cookie-banner"],
+[class*="cookie-banner"],
+[id*="cookie-consent"],
+[class*="cookie-consent"],
+[id*="onetrust-banner"],
+#onetrust-consent-sdk,
+.fc-consent-root,
+.qc-cmp2-container {
+  display: none !important;
+}

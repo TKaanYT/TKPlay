@@ -81,11 +81,11 @@ fn decide(s: &Signals) -> Level {
 }
 
 /// Lowercase, plain Latin, letters and digits only: "Şımarık (Live)" -> "simarik live".
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     let mapped: String = s
         .to_lowercase()
         .chars()
-        .filter(|c| *c != '\u{307}' && *c != '\'' && *c != '’')
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c) && *c != '\'' && *c != '’')
         .map(|c| match c {
             'ı' | 'í' | 'î' => 'i',
             'ş' => 's',
@@ -104,7 +104,7 @@ fn fold(s: &str) -> String {
 }
 
 /// Both texts must already be `fold`ed; matches whole words only.
-fn has_phrase(hay: &str, needle: &str) -> bool {
+pub(crate) fn has_phrase(hay: &str, needle: &str) -> bool {
     !needle.is_empty() && format!(" {hay} ").contains(&format!(" {needle} "))
 }
 
@@ -112,7 +112,7 @@ fn has_any(hay: &str, needles: &[&str]) -> bool {
     needles.iter().any(|n| has_phrase(hay, n))
 }
 
-const VARIANT_WORDS: [&str; 12] = [
+pub(crate) const VARIANT_WORDS: [&str; 12] = [
     "remix", "cover", "live", "slowed", "sped", "nightcore", "instrumental", "karaoke",
     "acoustic", "mashup", "hardstyle", "reverb",
 ];
@@ -128,7 +128,7 @@ fn same_song(track_title: &str, candidate: &str) -> bool {
             .all(|w| has_phrase(&full, w) == has_phrase(&cand, w))
 }
 
-fn artist_parts(artist: &str) -> Vec<String> {
+pub(crate) fn artist_parts(artist: &str) -> Vec<String> {
     let lower = artist.to_lowercase();
     let mut parts = vec![fold(artist)];
     let mut rest = vec![lower];
@@ -222,7 +222,7 @@ fn read_owner(description: &str) -> (Option<String>, Option<String>) {
     (provider, holder)
 }
 
-fn collect<'a>(node: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+pub(crate) fn collect<'a>(node: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
     match node {
         Value::Object(map) => {
             for (k, v) in map {

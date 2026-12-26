@@ -1,12 +1,32 @@
 import { tx } from "./i18n";
+import type { MediaInfo } from "./types";
 
 export function isLikelyUrl(input: string): boolean {
   const s = input.trim();
   if (!s) return false;
   if (/^https?:\/\//i.test(s)) return true;
-  return /^(www\.)?(youtube\.com|youtu\.be|music\.youtube\.com|soundcloud\.com|tiktok\.com|instagram\.com|x\.com|twitter\.com|vimeo\.com|dailymotion\.com|twitch\.tv|bandcamp\.com|facebook\.com|fb\.watch)/i.test(
+  return /^(www\.)?(youtube\.com|youtu\.be|music\.youtube\.com|soundcloud\.com|tiktok\.com|instagram\.com|x\.com|twitter\.com|vimeo\.com|dailymotion\.com|twitch\.tv|bandcamp\.com|facebook\.com|fb\.watch|open\.spotify\.com|spotify\.link|deezer\.com|link\.deezer\.com|music\.apple\.com|tidal\.com|listen\.tidal\.com)/i.test(
     s
   );
+}
+
+/** A list on a site that locks its audio; its songs come from YouTube. */
+export function isSongListUrl(url: string): boolean {
+  return (
+    /^https?:\/\/(open\.spotify\.com|(www\.)?deezer\.com|music\.apple\.com|(www\.|listen\.)?tidal\.com)\/(.*\/)?(playlist|album|artist)\//i.test(url) &&
+    !/[?&]i=\d/.test(url)
+  );
+}
+
+/** The on-screen warning for the songs of a list that can't be downloaded. */
+export function missingNotice(info: MediaInfo): [title: string, message: string] | null {
+  const n = info.missing.length;
+  if (n === 0) return null;
+  const names = info.missing.slice(0, 3).map((s) => `${s.artist} - ${s.title}`).join(", ") + (n > 3 ? "…" : "");
+  return [
+    n === 1 ? tx("1 Song Not Found on YouTube", "1 Şarkı YouTube'da Bulunamadı") : tx(`${n} Songs Not Found on YouTube`, `${n} Şarkı YouTube'da Bulunamadı`),
+    tx(`${info.entries.length} songs are ready. Not found: ${names}`, `${info.entries.length} şarkı hazır. Bulunamayan: ${names}`),
+  ];
 }
 
 export function normalizeUrl(input: string): string {

@@ -17,6 +17,7 @@ import {
 import { api } from "../api";
 import type { DownloadTask } from "../types";
 import { tx } from "../i18n";
+import { CopyButton } from "./MissingSongs";
 
 interface DownloadsViewProps {
   tasks: DownloadTask[];
@@ -319,6 +320,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                     </>
                   )}
 
+                  {task.status === "failed" && (
+                    <CopyButton text={`${task.uploader} - ${task.title}`} label={tx("Copy Name", "Adını Kopyala")} />
+                  )}
                   {task.status === "failed" && (
                     <button
                       type="button"

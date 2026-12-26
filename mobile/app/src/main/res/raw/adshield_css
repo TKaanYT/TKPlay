@@ -1,0 +1,47 @@
+/* YouTube Ads & Promotions */
+ytd-ad-slot-renderer,
+ad-slot-renderer,
+ytm-companion-ad-renderer,
+ytm-promoted-sparkles-web-renderer,
+ytm-promoted-sparkles-text-search-renderer,
+ytm-promoted-video-renderer,
+ytm-compact-promoted-video-renderer,
+ytd-in-feed-ad-layout-renderer,
+ytd-display-ad-renderer,
+ytd-promoted-sparkles-web-renderer,
+ytd-promoted-sparkles-text-search-renderer,
+ytd-promoted-video-renderer,
+ytd-compact-promoted-video-renderer,
+ytd-banner-promo-renderer,
+ytd-statement-banner-renderer,
+ytd-video-masthead-ad-v3-renderer,
+ytd-primetime-promo-renderer,
+ytd-mealbar-promo-renderer,
+ytd-companion-slot-renderer,
+#masthead-ad,
+#player-ads,
+.ytp-ad-overlay-container,
+.ytp-ad-text-overlay,
+.ytp-ad-module .ytp-ad-overlay-slot,
+.ytd-merch-shelf-renderer,
+ytd-enforcement-message-view-model,
+/* General Web Ads */
+ins.adsbygoogle,
+iframe[src*="doubleclick.net"],
+iframe[src*="googlesyndication.com"],
+iframe[src*="adservice.google"],
+iframe[src*="amazon-adsystem.com"],
+iframe[src*="taboola.com"],
+iframe[src*="outbrain.com"],
+[id^="google_ads_iframe"],
+[class*="sponsored-ad"],
+.ad-banner,
+.ad-container,
+.adsbox {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+}

@@ -34,7 +34,7 @@ import { listen } from "@tauri-apps/api/event";
 import { GrowingList } from "./GrowingList";
 import { api } from "../api";
 import type { OnlinePlaylist, PlayerTrack, SearchResult, TrackLyrics } from "../types";
-import { formatDuration, isLikelyUrl, matchesSearch, normalizeUrl } from "../utils";
+import { formatDuration, isLikelyUrl, isSongListUrl, matchesSearch, normalizeUrl } from "../utils";
 
 // The player preferences survive closing the app (volume, mute, speed, loop, shuffle, subtitles, mode).
 const PLAYER_PREFS_KEY = "tkplay.player.prefs.v1";
@@ -791,7 +791,8 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
       if (
         (clean.toLowerCase().includes("list=") && !clean.toLowerCase().includes("/watch")) ||
         clean.toLowerCase().includes("/playlist") ||
-        clean.toLowerCase().includes("/sets/")
+        clean.toLowerCase().includes("/sets/") ||
+        isSongListUrl(clean)
       ) {
         await onLoadPlaylistInPlayer(clean, playerMode);
       } else {

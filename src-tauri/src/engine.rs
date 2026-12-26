@@ -1,3 +1,4 @@
+use crate::catalog::{Matched, SongList};
 use crate::i18n::{pick, turkish_rank};
 use crate::models::{
     AudioPresetOption, EngineStatus, EngineUpdateProgress, FolderTrack, LibraryItem, MediaInfo,
@@ -423,6 +424,24 @@ pub async fn update_yt_dlp(app: &AppHandle) -> Result<String, String> {
     Ok(ver)
 }
 
+fn default_video_formats() -> Vec<VideoFormatOption> {
+    [2160u32, 1080, 720, 480, 360]
+        .map(|h| VideoFormatOption {
+            format_id: format!("bestvideo[height<={h}]+bestaudio/best[height<={h}]"),
+            quality_label: quality_name_for_height(h),
+            height: h,
+            width: (h * 16) / 9,
+            fps: None,
+            ext: "mp4".into(),
+            vcodec: "auto".into(),
+            acodec: "auto".into(),
+            has_audio: true,
+            filesize_approx: None,
+            tbr: None,
+        })
+        .to_vec()
+}
+
 pub fn default_audio_presets() -> Vec<AudioPresetOption> {
     vec![
         AudioPresetOption {
@@ -811,6 +830,11 @@ fn inspect_url_inner<'a>(
     depth: u8,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<MediaInfo, String>> + Send + 'a>> {
     Box::pin(async move {
+    if depth == 0 {
+        if let Some(list) = crate::catalog::read(url).await {
+            return inspect_song_list(app, url, list?, cookies_browser).await;
+        }
+    }
     let yt_dlp = ensure_yt_dlp(app)
         .await
         .ok_or_else(|| tx!("Couldn't download the yt-dlp engine. Check your internet connection and try again, or download it in Settings > Ciel Engine.", "yt-dlp motoru indirilemedi. İnternet bağlantını kontrol edip tekrar dene ya da Ayarlar > Motor'dan indir."))?;
@@ -861,6 +885,9 @@ fn inspect_url_inner<'a>(
     // Universal HTML Media Fallback when yt-dlp doesn't support a site directly!
     if output.stdout.is_empty() && !output.status.success() {
         if depth == 0 {
+            if let Some(list) = crate::catalog::read_page(url).await {
+                return inspect_song_list(app, url, list, cookies_browser).await;
+            }
             if let Some((direct_media, fallback_title, fallback_thumb)) =
                 fallback_html_media_probe(url).await
             {
@@ -920,6 +947,9 @@ fn inspect_url_inner<'a>(
                     audio_presets: default_audio_presets(),
                     subtitles: vec![],
                     referer: Some(url.to_string()),
+                    missing: vec![],
+                    list_cut: false,
+                    unchecked: 0,
                 });
             }
         }
@@ -1067,21 +1097,7 @@ fn inspect_url_inner<'a>(
     video_formats.sort_by(|a, b| b.height.cmp(&a.height));
 
     if video_formats.is_empty() {
-        for h in [2160u32, 1080, 720, 480, 360] {
-            video_formats.push(VideoFormatOption {
-                format_id: format!("bestvideo[height<={h}]+bestaudio/best[height<={h}]"),
-                quality_label: quality_name_for_height(h),
-                height: h,
-                width: (h * 16) / 9,
-                fps: None,
-                ext: "mp4".into(),
-                vcodec: "auto".into(),
-                acodec: "auto".into(),
-                has_audio: true,
-                filesize_approx: None,
-                tbr: None,
-            });
-        }
+        video_formats = default_video_formats();
     }
 
     let subtitles = if is_playlist {
@@ -1145,7 +1161,51 @@ fn inspect_url_inner<'a>(
         audio_presets: default_audio_presets(),
         subtitles,
         referer: referer.map(|s| s.to_string()),
+        missing: vec![],
+        list_cut: false,
+        unchecked: 0,
     })
+    })
+}
+
+/// A song or list from a site that locks its audio, with the YouTube version of each song.
+async fn inspect_song_list(
+    app: &AppHandle,
+    url: &str,
+    list: SongList,
+    cookies_browser: &str,
+) -> Result<MediaInfo, String> {
+    if list.single {
+        let song = list.songs.into_iter().next().expect("a single song");
+        let video = crate::catalog::youtube_match(&song).await?;
+        let mut info = inspect_url_inner(app, &video.url, false, cookies_browser, None, 1).await?;
+        info.title = song.title;
+        info.uploader = song.artist;
+        info.thumbnail = list.cover.or(info.thumbnail);
+        return Ok(info);
+    }
+    let Matched { entries, missing, unchecked } = crate::catalog::match_all(Some(app), list.songs).await?;
+    Ok(MediaInfo {
+        id: Uuid::new_v4().to_string(),
+        url: url.to_string(),
+        title: if list.title.is_empty() { list.site.clone() } else { list.title },
+        uploader: if list.owner.is_empty() { list.site.clone() } else { list.owner },
+        duration: None,
+        thumbnail: list.cover.or_else(|| entries.first().and_then(|e| e.thumbnail.clone())),
+        view_count: None,
+        upload_date: None,
+        description: None,
+        extractor: format!("{} → YouTube", list.site),
+        is_playlist: true,
+        playlist_count: entries.len(),
+        entries,
+        video_formats: default_video_formats(),
+        audio_presets: default_audio_presets(),
+        subtitles: vec![],
+        referer: None,
+        missing,
+        list_cut: list.cut,
+        unchecked,
     })
 }
 
@@ -1571,6 +1631,8 @@ pub async fn resolve_stream(
     preferred_height: Option<u32>,
     cookies_browser: &str,
 ) -> Result<ResolvedStream, String> {
+    let on_youtube = crate::catalog::youtube_link(url).await.transpose()?;
+    let url = on_youtube.as_deref().unwrap_or(url);
     let json = fetch_stream_json_cached(app, url, cookies_browser).await?;
 
     let title = json

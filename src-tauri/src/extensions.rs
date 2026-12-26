@@ -194,6 +194,11 @@ const CIEL_DOWNLOADER_JS: &str = r#"
 
   function detectKind(href) {
     const u = (href || '').toLowerCase();
+    if (/^https:\/\/(open\.spotify\.com|(www\.)?deezer\.com|music\.apple\.com|(www\.|listen\.)?tidal\.com)\//.test(u)) {
+      if (/\/(track|song)\/|[?&]i=\d/.test(u)) return { kind: 'video', label: tx('Song (from YouTube)', 'Şarkı (YouTube\'dan)') };
+      if (/\/(playlist|album|artist)\//.test(u)) return { kind: 'playlist', label: tx('Playlist (from YouTube)', 'Liste (YouTube\'dan)') };
+      return { kind: 'page', label: tx('Open a song or playlist', 'Bir şarkı ya da liste aç') };
+    }
     if ((u.includes('/playlist') && u.includes('list=')) || u.includes('/sets/') || u.includes('/album/')) {
       return { kind: 'playlist', label: tx('Playlist', 'Oynatma Listesi') };
     }

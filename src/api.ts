@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  AppUpdate,
   BrowserExtension,
   BrowserStateSnapshot,
   CopyrightReport,
@@ -41,6 +42,9 @@ export const api = {
     invoke<string>("get_local_media_url", { filePath }),
   launchInstallerUpgrade: (installerPath: string) =>
     invoke<void>("launch_installer_upgrade", { installerPath }),
+  getAppUpdate: () => invoke<AppUpdate | null>("get_app_update"),
+  checkAppUpdate: () => invoke<AppUpdate | null>("check_app_update"),
+  installAppUpdate: () => invoke<void>("install_app_update"),
   backupDatabase: (targetDir: string) =>
     invoke<string>("backup_database", { targetDir }),
   startDownload: (request: DownloadRequest) =>

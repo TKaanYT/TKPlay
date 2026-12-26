@@ -16,7 +16,7 @@ import {
 import { GrowingList } from "./GrowingList";
 import { api } from "../api";
 import type { OnlinePlaylist, PlaylistEntry } from "../types";
-import { formatDuration } from "../utils";
+import { formatDuration, missingNotice } from "../utils";
 import { tx } from "../i18n";
 
 interface OnlinePlaylistsViewProps {
@@ -71,6 +71,8 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
               },
             ];
       setEntriesCache((prev) => ({ ...prev, [pl.id]: list }));
+      const notice = missingNotice(info);
+      if (notice) onNotify("error", ...notice);
       if (list.length !== pl.trackCount) {
         await api.saveOnlinePlaylist(
           pl.name,
@@ -122,6 +124,8 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
         tx("Online Playlist Saved", "Online Liste Kaydedildi"),
         tx(`"${saved.name}" (${list.length} tracks) was added to listen without downloading.`, `"${saved.name}" (${list.length} parça) indirmeden dinlemek üzere eklendi.`)
       );
+      const notice = missingNotice(info);
+      if (notice) onNotify("error", ...notice);
     } catch (err) {
       onNotify("error", tx("Couldn't Add Playlist", "Liste Eklenemedi"), String(err));
     } finally {
@@ -166,7 +170,7 @@ export const OnlinePlaylistsView: React.FC<OnlinePlaylistsViewProps> = ({
             type="text"
             value={newUrl}
             onChange={(e) => setNewUrl(e.target.value)}
-            placeholder={tx("YouTube / SoundCloud playlist link...", "YouTube / SoundCloud liste linki...")}
+            placeholder={tx("YouTube / Spotify / SoundCloud playlist link...", "YouTube / Spotify / SoundCloud liste linki...")}
             className="tk-input flex-1 h-9 px-3 rounded-xl text-xs"
           />
           <button

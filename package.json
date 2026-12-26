@@ -1,7 +1,7 @@
 {
   "name": "tkplay",
   "private": true,
-  "version": "1.8.18",
+  "version": "1.8.20",
   "type": "module",
   "description": "TKPlay: a music and video player, downloader and built-in browser for Windows",
   "scripts": {

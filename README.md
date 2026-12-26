@@ -4,10 +4,10 @@
 
 # TKPlay
 
-**A music and video player, downloader and built-in browser for Windows: Ciel Edition.**
+**A music and video player, downloader and built-in browser for Windows and Android: Ciel Edition.**
 
 [![Latest release](https://img.shields.io/github/v/release/TKaanYT/TKPlay?label=download&color=22d3ee)](https://github.com/TKaanYT/TKPlay/releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue)
 [![Downloads](https://img.shields.io/github/downloads/TKaanYT/TKPlay/total?color=10b981)](https://github.com/TKaanYT/TKPlay/releases)
 
 [Türkçe](README.tr.md)
@@ -16,7 +16,9 @@
 
 </div>
 
-## Download
+## Download for Windows
+
+For phones, see [Android app](#android-app).
 
 1. Open the [latest release](https://github.com/TKaanYT/TKPlay/releases/latest).
 2. Download `TKPlay_X.Y.Z_x64-setup.exe` and run it.
@@ -33,11 +35,13 @@ The app is in English and Turkish. It follows your Windows language, and you can
 ## Features
 
 - **Downloader.** Search or paste a link, pick audio or video, quality, aspect ratio and subtitles. Downloads run in a queue you can pause and resume.
+- **Spotify, Deezer, Apple Music and Tidal lists.** Paste a public playlist, album, artist or song link. These sites lock their audio, so TKPlay reads the song names, finds each song on YouTube and downloads that. Songs that aren't on YouTube are listed with a warning and a copy button.
 - **Player.** Local folders, mixed playlists and online streaming in one place, with synced lyrics, cover art, shuffle and repeat.
 - **Built-in browser.** Tabs, private tabs, ad blocking, your own scripts, and one click to grab the media on a page.
 - **Music finder.** Recognizes a song from your microphone or from the sound playing on your PC.
 - **Copyright check.** Drop a file or paste a video link. It recognizes the music and estimates how risky it is to use in a video. This is an estimate, not legal advice.
 - **Sound studio.** Removes background noise from voice recordings without the internet, changes the voice and pitch, 7-band equalizer, before/after listening. Saves as WAV, MP3, FLAC or M4A.
+- **Automatic updates.** New versions are found here on GitHub and downloaded in the background. You choose when to install, and your music and settings stay.
 - **56 themes.** Tensura, neon, nature and AMOLED looks, or your own background.
 - **Quiet in the background.** When it is minimized, in the tray or behind other windows, it stops drawing and puts silent browser tabs to sleep. Music keeps playing.
 
@@ -51,18 +55,19 @@ The app is in English and Turkish. It follows your Windows language, and you can
 |---|---|
 | ![Copyright check](screenshots/copyright.png) | ![Themes](screenshots/themes.png) |
 
-## Mobile news
+## Android app
 
-An Android version is being made and tested. It is not available to download yet, and its code is not in this repository. Progress is shared here with each update.
+TKPlay also runs on phones and tablets with Android 10 or newer.
 
-**As of version 1.8.18:**
+1. Open the [latest release](https://github.com/TKaanYT/TKPlay/releases/latest) on your phone.
+2. Download `TKPlay_X.Y.Z_android.apk`. If your phone says it can't install it, take the `_android_32bit.apk` file.
+3. Tap the file and allow installing from this source. Play Protect may warn you because the app isn't from Google Play.
 
-- It is getting English and Turkish, like the PC version.
-- The playing song shows in the notifications and on the lock screen, with its cover and controls.
-- When nothing is playing and you switch to another app, it closes itself. When you come back, the same song continues where it stopped.
-- Battery use is much lower, both while playing and while paused.
-- The player has a 10-band equalizer.
-- Working so far: search and streaming, downloads, browser with tabs, music finder, copyright check, themes, and remote control of TKPlay on the PC.
+- The PC features except the sound studio: search and streaming, downloads, song lists, browser with tabs, music finder, copyright check and themes.
+- A 10-band equalizer, and remote control of TKPlay on the PC.
+- The playing song shows in the notifications and on the lock screen. When nothing is playing and you switch to another app, TKPlay closes itself to save battery.
+
+The code is in [`mobile/`](mobile/) under the GPL-3.0 license.
 
 ## Build from source
 

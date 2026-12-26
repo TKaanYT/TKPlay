@@ -24,9 +24,10 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { applyThemeToDocument, resolveTheme } from "./themes";
-import { isLikelyUrl, normalizeUrl, shuffleTracks } from "./utils";
+import { isLikelyUrl, isSongListUrl, missingNotice, normalizeUrl, shuffleTracks } from "./utils";
 import type {
   AppSettings,
+  AppUpdate,
   BrowserActionEvent,
   BrowserFileDownload,
   BrowserStateSnapshot,
@@ -52,6 +53,7 @@ import { DownloadsView } from "./components/DownloadsView";
 import { LocalFolderPlayerView } from "./components/LocalFolderPlayerView";
 import { LibraryView } from "./components/LibraryView";
 import { SettingsView } from "./components/SettingsView";
+import { UpdateCard } from "./components/UpdateCard";
 import { CopyrightView } from "./components/CopyrightView";
 import { StudioView } from "./components/StudioView";
 import { SongRecognizerView } from "./components/SongRecognizerView";
@@ -87,6 +89,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   language: "auto",
   closeToTray: true,
   minimizeToTray: false,
+  autoUpdate: true,
   remoteEnabled: false,
   remotePort: 47821,
   micDeviceId: "",
@@ -144,6 +147,9 @@ export function App() {
   const [bgImageUrl, setBgImageUrl] = useState<string>("");
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [engineUpdate, setEngineUpdate] = useState<EngineUpdateProgress | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
+  // The version "Later" was pressed for; Settings still offers it.
+  const [laterVersion, setLaterVersion] = useState("");
 
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
   const [globalPaused, setGlobalPaused] = useState(false);
@@ -399,6 +405,8 @@ export function App() {
           saveToDb ? tx("Playlist Saved", "Liste Kaydedildi") : tx("Playlist Ready", "Liste Hazır"),
           tx(`${info.entries.length} tracks added to the player queue.`, `${info.entries.length} parça oynatıcı sırasına alındı.`)
         );
+        const notice = missingNotice(info);
+        if (notice) notify("error", ...notice);
       } catch (err) {
         if (seq === playSeqRef.current) notify("error", tx("Couldn't Load Playlist", "Liste Yüklenemedi"), String(err));
       } finally {
@@ -519,6 +527,8 @@ export function App() {
           tx("Playlist Saved", "Liste Kaydedildi"),
           tx(`"${info.title || "Online Playlist"}" (${count} tracks) was added to Online Playlists.`, `"${info.title || "Online Liste"}" (${count} parça) Online Listeler'e eklendi.`)
         );
+        const notice = missingNotice(info);
+        if (notice) notify("error", ...notice);
       } catch (err) {
         notify("error", tx("Couldn't Save Playlist", "Liste Kaydedilemedi"), String(err));
       }
@@ -590,6 +600,10 @@ export function App() {
 
   const quickAudioFromUrl = useCallback(
     async (url: string) => {
+      if (isSongListUrl(url)) {
+        sendUrlToDownloader(url, true);
+        return;
+      }
       try {
         notify("info", "Ciel", tx("Preparing the quick MP3 download...", "Hızlı MP3 indirmesi hazırlanıyor..."));
         const info = await api.inspectUrl(url, false);
@@ -630,6 +644,7 @@ export function App() {
     quickAudioFromUrl,
     handleSaveOnlinePlaylistUrl,
     handleStreamMedia,
+    handleLoadPlaylistInPlayer,
     handleOpenExternalMediaFiles,
     defaultVideoHeight: settings.defaultVideoHeight,
   });
@@ -641,6 +656,7 @@ export function App() {
     quickAudioFromUrl,
     handleSaveOnlinePlaylistUrl,
     handleStreamMedia,
+    handleLoadPlaylistInPlayer,
     handleOpenExternalMediaFiles,
     defaultVideoHeight: settings.defaultVideoHeight,
   };
@@ -679,6 +695,7 @@ export function App() {
         load(api.listPlaylists(), setPlaylists),
         load(api.listOnlinePlaylists(), setOnlinePlaylists),
         load(api.browserGetState(), setBrowserState),
+        load(api.getAppUpdate(), setAppUpdate),
       ]);
       const pendingFiles = await api.takePendingOpenFiles().catch(() => [] as string[]);
       if (!cancelled && pendingFiles.length > 0) {
@@ -724,6 +741,8 @@ export function App() {
           }
         }),
 
+        register<AppUpdate | null>("app-update", setAppUpdate),
+
         register<EngineUpdateProgress>("engine-update-progress", (prog) => {
           setEngineUpdate(prog);
           if (prog.stage === "done") {
@@ -746,7 +765,8 @@ export function App() {
           } else if (action === "save_playlist") {
             handlersRef.current.handleSaveOnlinePlaylistUrl(url);
           } else if (action === "stream") {
-            handlersRef.current.handleStreamMedia(url, "audio", undefined);
+            if (isSongListUrl(url)) handlersRef.current.handleLoadPlaylistInPlayer(url, "audio");
+            else handlersRef.current.handleStreamMedia(url, "audio", undefined);
           }
         }),
 
@@ -833,6 +853,9 @@ export function App() {
         low.includes("dailymotion.com/") ||
         low.includes("twitch.tv/") ||
         low.includes("reddit.com/") ||
+        low.includes("spotify.link/") ||
+        low.includes("link.deezer.com/") ||
+        /(open\.spotify\.com|deezer\.com|music\.apple\.com|tidal\.com)\/.*(track|song|album|playlist|artist)/.test(low) ||
         /\.(m3u8|mpd|mp4|webm|mp3|m4a)(\?|#|$)/i.test(low)
       );
     };
@@ -1528,6 +1551,7 @@ export function App() {
                 initialSection={settingsSection}
                 engineStatus={engineStatus}
                 engineUpdate={engineUpdate}
+                appUpdate={appUpdate}
                 onSaveSettings={handleSaveSettings}
                 onPreviewSettings={handlePreviewSettings}
                 onRefreshEngine={refreshEngine}
@@ -1578,6 +1602,14 @@ export function App() {
               </div>
             </div>
           )}
+        {appUpdate?.ready && appUpdate.version !== laterVersion && (
+          <UpdateCard
+            update={appUpdate}
+            busy={downloads.some((t) => ["queued", "downloading", "merging"].includes(t.status))}
+            onLater={() => setLaterVersion(appUpdate.version)}
+            onError={(message) => notify("error", tx("Update Error", "Güncelleme Hatası"), message)}
+          />
+        )}
         {toasts.map((toast) => (
           <div
             key={toast.id}

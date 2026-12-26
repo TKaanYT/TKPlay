@@ -67,7 +67,7 @@ pub fn extract_youtube_video_id(url: &str) -> Option<String> {
     None
 }
 
-fn parse_duration_label(label: &str) -> Option<f64> {
+pub(crate) fn parse_duration_label(label: &str) -> Option<f64> {
     let parts: Vec<&str> = label.trim().split(':').collect();
     match parts.len() {
         2 => {
@@ -207,6 +207,78 @@ pub async fn fast_search_youtube(query: &str, limit: u32) -> Option<Vec<SearchRe
     } else {
         Some(results)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SearchError {
+    /// YouTube refuses more searches from this connection for a while.
+    Limited,
+    NoAnswer,
+}
+
+async fn post_search(host: &str, body: Value) -> Result<Value, SearchError> {
+    let resp = shared_client()
+        .post(format!("https://{host}/youtubei/v1/search?prettyPrint=false"))
+        .header("User-Agent", WEB_UA)
+        // A refusal can take longer than an answer.
+        .timeout(Duration::from_secs(15))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| SearchError::NoAnswer)?;
+    match resp.status().as_u16() {
+        403 | 429 => Err(SearchError::Limited),
+        200 => resp.json().await.map_err(|_| SearchError::NoAnswer),
+        _ => Err(SearchError::NoAnswer),
+    }
+}
+
+/// Songs from YouTube Music: the original recordings, with their artists and exact lengths.
+pub async fn search_songs(query: &str) -> Result<Vec<SearchResult>, SearchError> {
+    let body = json!({
+        "context": { "client": { "clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "en" } },
+        "query": query,
+        // The "Songs" filter of the search page.
+        "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA==",
+    });
+    let json = post_search("music.youtube.com", body).await?;
+    let mut rows = Vec::new();
+    crate::copyright::collect(&json, "musicResponsiveListItemRenderer", &mut rows);
+    Ok(rows.into_iter().filter_map(music_row).collect())
+}
+
+pub async fn search_videos(query: &str) -> Result<Vec<SearchResult>, SearchError> {
+    let json = post_search("www.youtube.com", json!({ "query": query, "context": web_context("en") })).await?;
+    let mut found = Vec::new();
+    collect_video_renderers(&json, &mut found, 15);
+    Ok(found)
+}
+
+fn music_row(row: &Value) -> Option<SearchResult> {
+    let id = row.pointer("/playlistItemData/videoId")?.as_str().filter(|id| is_valid_video_id(id))?;
+    let column = |i: usize| -> Option<String> {
+        let runs = row.pointer(&format!("/flexColumns/{i}/musicResponsiveListItemFlexColumnRenderer/text/runs"))?;
+        Some(runs.as_array()?.iter().filter_map(|r| r["text"].as_str()).collect())
+    };
+    // "Artist & Artist • Album • 3:22"
+    let details = column(1)?;
+    let parts: Vec<&str> = details.split(" • ").collect();
+    let cover = row
+        .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+        .and_then(|t| t.as_array()?.last()?.get("url")?.as_str())
+        .map(|u| match u.rfind("=w") {
+            Some(size) => format!("{}=w544-h544-l90-rj", &u[..size]),
+            None => u.to_string(),
+        });
+    Some(SearchResult {
+        id: id.to_string(),
+        url: format!("https://www.youtube.com/watch?v={id}"),
+        title: column(0)?,
+        uploader: parts.first()?.to_string(),
+        duration: parts.last().and_then(|d| parse_duration_label(d)),
+        thumbnail: cover,
+        view_count: None,
+    })
 }
 
 #[cfg(test)]

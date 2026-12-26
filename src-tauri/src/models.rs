@@ -126,6 +126,24 @@ pub struct MediaInfo {
     pub subtitles: Vec<SubtitleTrack>,
     #[serde(default)]
     pub referer: Option<String>,
+    /// Songs of a Spotify-like list that aren't on YouTube.
+    #[serde(default)]
+    pub missing: Vec<MissingSong>,
+    /// The site shows only the beginning of this list.
+    #[serde(default)]
+    pub list_cut: bool,
+    /// Songs at the end of the list that are searched on YouTube only when they are downloaded or played.
+    #[serde(default)]
+    pub unchecked: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingSong {
+    pub title: String,
+    pub artist: String,
+    /// The song's page on the service it came from.
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -427,6 +445,9 @@ pub struct AppSettings {
     /// Minimizing goes to the system tray instead of the taskbar.
     #[serde(default)]
     pub minimize_to_tray: bool,
+    /// New TKPlay versions are looked for and downloaded by themselves.
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
     /// Remote control from a phone on the same Wi-Fi (off by default).
     #[serde(default)]
     pub remote_enabled: bool,
@@ -494,6 +515,7 @@ impl Default for AppSettings {
             show_player_thumbnail: true,
             close_to_tray: true,
             minimize_to_tray: false,
+            auto_update: true,
             remote_enabled: false,
             remote_port: default_remote_port(),
             mic_device_id: String::new(),

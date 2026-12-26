@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   CheckSquare,
@@ -38,8 +39,11 @@ import {
   formatDuration,
   formatViews,
   isLikelyUrl,
+  isSongListUrl,
+  missingNotice,
   normalizeUrl,
 } from "../utils";
+import { MissingSongs } from "./MissingSongs";
 import { tx } from "../i18n";
 
 interface DiscoverViewProps {
@@ -150,6 +154,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     return subContent.toLowerCase().split(q).length - 1;
   }, [subContent, subSearchTerm]);
 
+  // A Spotify-like list is matched song by song; show how far it is.
+  useEffect(() => {
+    const unlisten = listen<{ done: number; total: number }>("song-match-progress", ({ payload }) =>
+      setLoadingText(tx(`Finding the songs on YouTube: ${payload.done} / ${payload.total}`, `Şarkılar YouTube'da aranıyor: ${payload.done} / ${payload.total}`))
+    );
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+
   const handleAnalyzeUrl = async (
     rawUrl: string,
     allowPlaylist = false,
@@ -185,7 +199,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         });
         setSelectedEntries(initSel);
       }
-      onNotify(
+      const notice = missingNotice(info);
+      if (notice) onNotify("error", ...notice);
+      else onNotify(
         "success",
         tx("Ready", "Hazır"),
         info.isPlaylist
@@ -301,7 +317,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             // ignore
           }
         }
-        for (const item of picked) {
+        // With the whole list, the songs that weren't found go along: the queue shows them with the reason, and they can be tried again there.
+        const whole = mediaInfo.entries.every((e) => {
+          const key = e.id || e.url;
+          return selectedEntries[key] || (syncMap[key] && syncMap[key].state !== "missing");
+        });
+        const notFound = mediaInfo.missing.flatMap((m) =>
+          whole && m.url ? [{ url: m.url, title: m.title, uploader: m.artist, thumbnail: null, duration: null }] : []
+        );
+        for (const item of [...picked, ...notFound]) {
           await onStartDownload({
             url: item.url,
             title: item.title,
@@ -433,12 +457,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
     setBatchQueuing(true);
     try {
+      const songs: { url: string; title: string; uploader: string }[] = [];
       for (let i = 0; i < urls.length; i++) {
         const u = urls[i];
+        if (isSongListUrl(u)) {
+          const info = await api.inspectUrl(u, true);
+          songs.push(...info.entries);
+          for (const s of info.missing) if (s.url) songs.push({ url: s.url, title: s.title, uploader: s.artist });
+        } else {
+          songs.push({
+            url: u,
+            title: tx(`Bulk Link #${i + 1}`, `Toplu Bağlantı #${i + 1}`),
+            uploader: new URL(u).hostname.replace(/^www\./, ""),
+          });
+        }
+      }
+      for (const { url, title, uploader } of songs) {
         await onStartDownload({
-          url: u,
-          title: tx(`Bulk Link #${i + 1}`, `Toplu Bağlantı #${i + 1}`),
-          uploader: new URL(u).hostname.replace(/^www\./, ""),
+          url,
+          title,
+          uploader,
           mode: batchMode,
           maxHeight: batchMode === "video" ? batchHeight : null,
           container: batchMode === "video" ? "mp4" : null,
@@ -452,7 +490,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       }
       setBatchUrlsText("");
       setActiveTool("none");
-      onNotify("success", tx("Bulk Queue", "Toplu Kuyruk"), tx(`${urls.length} links added to the queue.`, `${urls.length} link sıraya eklendi.`));
+      onNotify("success", tx("Bulk Queue", "Toplu Kuyruk"), tx(`${songs.length} downloads added to the queue.`, `${songs.length} indirme sıraya eklendi.`));
+    } catch (err) {
+      onNotify("error", tx("Couldn't Read Link", "Analiz Hatası"), String(err));
     } finally {
       setBatchQueuing(false);
     }
@@ -628,7 +668,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </button>
           </div>
           <span className="text-[11px] text-slate-500 hidden sm:inline">
-            {tx("YouTube, SoundCloud, TikTok, Instagram, X & 1000+ sites", "YouTube, SoundCloud, TikTok, Instagram, X & 1000+ site")}
+            {tx("YouTube, Spotify, SoundCloud, TikTok, Instagram & 1000+ sites", "YouTube, Spotify, SoundCloud, TikTok, Instagram & 1000+ site")}
           </span>
         </div>
 
@@ -1153,6 +1193,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               )}
             </div>
           )}
+
+          <MissingSongs songs={mediaInfo.missing} listCut={mediaInfo.listCut} unchecked={mediaInfo.unchecked} />
 
           {/* Playlist Track Selector */}
           {mediaInfo.isPlaylist && mediaInfo.entries.length > 0 && (

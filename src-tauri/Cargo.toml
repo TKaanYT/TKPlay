@@ -1,6 +1,6 @@
 [package]
 name = "tkplay"
-version = "1.8.18"
+version = "1.8.20"
 description = "TKPlay: a music and video player, downloader and built-in browser for Windows"
 authors = ["TKPlay"]
 edition = "2021"
@@ -48,6 +48,8 @@ sha2 = "0.10"
 getrandom = "0.2"
 zeroize = "1"
 base64 = "0.22"
+# Checks the signature of downloaded TKPlay updates.
+minisign-verify = "0.2"
 # Listens to the sound playing on the PC (WASAPI loopback) to find songs.
 cpal = "0.18"
 # Sound Studio: the DeepFilterNet3 noise removal model. tract must stay at the library's version; newer ones don't compile.

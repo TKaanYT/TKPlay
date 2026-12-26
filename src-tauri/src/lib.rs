@@ -1,6 +1,7 @@
 #[macro_use]
 mod i18n;
 mod browser;
+mod catalog;
 mod copyright;
 mod db;
 mod downloader;
@@ -15,6 +16,7 @@ mod playlist_sync;
 mod shazam;
 mod studio;
 mod tray;
+mod updates;
 mod youtube_fast;
 
 use crate::i18n::pick;
@@ -1127,6 +1129,8 @@ pub fn run() {
                 .path()
                 .app_local_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
+            catalog::init(data_dir.join("songs.json"));
+            app.manage(updates::Updates::new(data_dir.join("updates")));
             let db_path = data_dir.join("tkplay.db");
             let db = Arc::new(Database::new(&db_path).expect("could not open the TKPlay database"));
             db.record_version_and_backup(&db_path, app.package_info().version.to_string().as_str());
@@ -1212,6 +1216,8 @@ pub fn run() {
                 });
             }
 
+            updates::watch(app.handle().clone());
+
             // yt-dlp is no longer bundled: if it is missing, download it in the background right away.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1260,6 +1266,9 @@ pub fn run() {
             get_media_base,
             get_local_media_url,
             launch_installer_upgrade,
+            updates::get_app_update,
+            updates::check_app_update,
+            updates::install_app_update,
             backup_database,
             start_download,
             get_download_snapshot,

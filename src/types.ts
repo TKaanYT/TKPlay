@@ -74,6 +74,16 @@ export interface MediaInfo {
   audioPresets: AudioPresetOption[];
   subtitles: SubtitleTrack[];
   referer?: string | null;
+  missing: MissingSong[];
+  listCut: boolean;
+  unchecked: number;
+}
+
+/** A song of a Spotify-like list that isn't on YouTube. */
+export interface MissingSong {
+  title: string;
+  artist: string;
+  url?: string | null;
 }
 
 export interface SearchResult {
@@ -310,6 +320,7 @@ export interface AppSettings {
   language: "auto" | "en" | "tr";
   closeToTray: boolean;
   minimizeToTray: boolean;
+  autoUpdate: boolean;
   remoteEnabled: boolean;
   remotePort: number;
   micDeviceId: string;
@@ -317,6 +328,16 @@ export interface AppSettings {
   micThresholdDb: number;
   audioOutputDeviceId: string;
   audioOutputLabel: string;
+}
+
+/** A newer TKPlay version on GitHub. */
+export interface AppUpdate {
+  version: string;
+  notes: string;
+  /** Downloaded percentage. */
+  progress: number;
+  /** Downloaded and checked; can be installed. */
+  ready: boolean;
 }
 
 export interface RemoteStatus {

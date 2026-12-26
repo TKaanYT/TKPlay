@@ -24,7 +24,7 @@ import { api } from "../api";
 import { MicrophoneSettingsPanel } from "./MicrophoneSettingsPanel";
 import { RemoteControlPanel } from "./RemoteControlPanel";
 import { ALL_THEMES, categoryLabel, type ThemeCategory } from "../themes";
-import type { AppSettings, EngineStatus, EngineUpdateProgress } from "../types";
+import type { AppSettings, AppUpdate, EngineStatus, EngineUpdateProgress } from "../types";
 import { percent, tx } from "../i18n";
 
 interface SettingsViewProps {
@@ -32,6 +32,7 @@ interface SettingsViewProps {
   initialSection?: "themes" | "appearance" | "downloads" | "microphone" | "engine" | "remote";
   engineStatus: EngineStatus | null;
   engineUpdate: EngineUpdateProgress | null;
+  appUpdate: AppUpdate | null;
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onPreviewSettings: (next: AppSettings) => void;
   onRefreshEngine: () => Promise<void>;
@@ -53,6 +54,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   initialSection = "themes",
   engineStatus,
   engineUpdate,
+  appUpdate,
   onSaveSettings,
   onPreviewSettings,
   onRefreshEngine,
@@ -63,6 +65,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   >(initialSection);
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [updatingEngine, setUpdatingEngine] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [themeFilter, setThemeFilter] = useState<"All" | "AMOLED" | ThemeCategory>("All");
   const [themeSearch, setThemeSearch] = useState("");
@@ -157,6 +160,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       onNotify("error", tx("Update Error", "Güncelleme Hatası"), String(err));
     } finally {
       setUpdatingEngine(false);
+    }
+  };
+
+  // Saved at once, so leaving the page does not lose it.
+  const handleAutoUpdate = async (autoUpdate: boolean) => {
+    updateDraft({ autoUpdate });
+    try {
+      await onSaveSettings({ ...draft, autoUpdate });
+    } catch (err) {
+      onNotify("error", tx("Couldn't Save", "Kaydedilemedi"), String(err));
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      if (appUpdate?.ready) await api.installAppUpdate();
+      else if (!(await api.checkAppUpdate()))
+        onNotify("success", tx("Up to Date", "Güncel"), tx(`TKPlay ${__APP_VERSION__} is the newest version.`, `TKPlay ${__APP_VERSION__} en yeni sürüm.`));
+    } catch (err) {
+      onNotify("error", tx("Update Error", "Güncelleme Hatası"), String(err));
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -881,6 +907,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* Seamless In-Place App Upgrade & Data Preservation */}
           <div className="pt-3 border-t border-white/[0.08] space-y-3">
+            <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/[0.07] cursor-pointer">
+              <div>
+                <p className="text-xs font-medium text-white">{tx("Automatic Updates", "Otomatik Güncelleme")}</p>
+                <p className="text-[11px] text-slate-400">
+                  {tx("New versions are found on GitHub and downloaded in the background. You choose when to install.", "Yeni sürümler GitHub'da bulunup arka planda indirilir. Ne zaman kurulacağını sen seçersin.")}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.autoUpdate}
+                onChange={(e) => handleAutoUpdate(e.target.checked)}
+                className="w-4 h-4 accent-white"
+              />
+            </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -892,7 +932,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  {tx("When you run a new setup file, TKPlay updates in place. Your music, linked folders, playlists and settings are kept, and the database is backed up before the update.", "Yeni kurulum dosyasını çalıştırdığında TKPlay mevcut kurulumun üzerine güncellenir; indirdiğin tüm müzikler, bağlı klasörler, özel listeler ve ayarların silinmez ve güncelleme öncesi otomatik veritabanı yedeği alınır.")}
+                  {tx("TKPlay updates in place. Your music, linked folders, playlists and settings are kept, and the database is backed up before the update.", "TKPlay mevcut kurulumun üzerine güncellenir; indirdiğin tüm müzikler, bağlı klasörler, özel listeler ve ayarların silinmez ve güncelleme öncesi otomatik veritabanı yedeği alınır.")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -907,11 +947,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={checkingUpdate}
+                  onClick={handleCheckUpdate}
+                  className="tk-btn-primary h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {checkingUpdate ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                  <span>
+                    {appUpdate?.ready
+                      ? tx(`Update to ${appUpdate.version} Now`, `${appUpdate.version} Sürümüne Güncelle`)
+                      : appUpdate
+                        ? tx(`Downloading ${appUpdate.version}: ${percent(appUpdate.progress)}`, `${appUpdate.version} indiriliyor: ${percent(appUpdate.progress)}`)
+                        : tx("Check for Updates", "Güncellemeleri Denetle")}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleUpgradeFromInstaller}
-                  className="tk-btn-primary h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="tk-btn-ghost h-9 px-3.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{tx("Update with a New Version (.exe)", "Yeni Sürüm (.exe) ile Güncelle")}</span>
+                  <span>{tx("Update from a File (.exe)", "Dosyadan Güncelle (.exe)")}</span>
                 </button>
                 <button
                   type="button"

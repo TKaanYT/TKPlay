@@ -384,6 +384,42 @@ impl DownloadManager {
         };
         let ffmpeg = locate_ffmpeg(&app);
 
+        // A song link from Spotify and the like: download its YouTube version.
+        let mut req = req;
+        for tries_left in (0..30).rev() {
+            let found = tokio::select! {
+                found = crate::catalog::youtube_link(&req.url) => found,
+                _ = cancel_rx.changed() => return,
+            };
+            match found {
+                None => {}
+                Some(Ok(url)) => {
+                    req.url = url;
+                    update_running_task(&self.tasks, &app, &task_id, |t| t.eta = "-".into()).await;
+                }
+                // The rest of the queue would be refused too, so it waits instead of failing song by song.
+                Some(Err(_)) if tries_left > 0 && crate::catalog::limited() => {
+                    update_running_task(&self.tasks, &app, &task_id, |t| {
+                        t.eta = pick("YouTube is limiting searches. Trying again in 2 minutes", "YouTube aramaları sınırlıyor. 2 dakika sonra yeniden denenecek").into();
+                    })
+                    .await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(crate::catalog::LIMIT_PAUSE) => continue,
+                        _ = cancel_rx.changed() => return,
+                    }
+                }
+                Some(Err(e)) => {
+                    update_running_task(&self.tasks, &app, &task_id, |t| {
+                        t.status = "failed".into();
+                        t.error_message = Some(e);
+                    })
+                    .await;
+                    return;
+                }
+            }
+            break;
+        }
+
         let base_dir = req
             .output_dir
             .clone()
@@ -492,7 +528,7 @@ impl DownloadManager {
         }
 
         if !self.tasks.read().await.iter().any(|t| t.id == task_id) {
-            return; // Tam biterken listeden silindi.
+            return; // Removed from the list just as it finished.
         }
 
         if let (true, Some(media)) = (skip_subs, final_file.clone()) {

@@ -1,0 +1,8 @@
+<!-- Notification and single-color icon: a play sign inside a slime -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="1024" android:viewportHeight="1024">
+    <group android:scaleX="1.55" android:scaleY="1.55" android:pivotX="512" android:pivotY="492">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M512,228 C660,228 792,365 796,525 C800,668 704,756 512,756 C320,756 224,668 228,525 C232,365 364,228 512,228 Z M444,416 L636,526 C652,535 652,558 636,567 L444,677 C428,686 408,675 408,656 L408,437 C408,418 428,407 444,416 Z" />
+    </group>
+</vector>

@@ -28,7 +28,7 @@ pub fn html_tag_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"<[^>]+>|\{\\[^}]+\}").unwrap())
 }
 
-fn decode_html_entities(s: &str) -> String {
+pub(crate) fn decode_html_entities(s: &str) -> String {
     s.replace("&amp;", "&")
         .replace("&nbsp;", " ")
         .replace("&quot;", "\"")

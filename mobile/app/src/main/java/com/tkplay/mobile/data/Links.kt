@@ -1,0 +1,29 @@
+package com.tkplay.mobile.data
+
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+private val videoIdPattern = Regex("[A-Za-z0-9_-]{11}")
+
+private fun bareHost(host: String) = host.removePrefix("www.").removePrefix("m.").removePrefix("mobile.").removePrefix("music.")
+
+/** The video id in a YouTube link (watch, youtu.be, shorts, embed, live). */
+fun youTubeId(url: String): String? {
+    val u = url.trim().toHttpUrlOrNull() ?: return null
+    val host = bareHost(u.host)
+    val id = when {
+        host == "youtu.be" -> u.pathSegments.firstOrNull()
+        host != "youtube.com" && host != "youtube-nocookie.com" -> null
+        u.pathSegments.firstOrNull() in listOf("shorts", "embed", "live") -> u.pathSegments.getOrNull(1)
+        else -> u.queryParameter("v")
+    }
+    return id?.takeIf(videoIdPattern::matches)
+}
+
+/** Sharing extras (si, utm_…) and m./www. shouldn't make the same track download twice. */
+fun linkKey(url: String): String {
+    youTubeId(url)?.let { return "yt:$it" }
+    val u = url.trim().toHttpUrlOrNull() ?: return url.trim()
+    val query = u.queryParameterNames.filterNot { it.startsWith("utm_") || it in setOf("si", "igsh", "igshid", "fbclid", "feature", "is_from_webapp", "sender_device", "_r", "_t") }
+        .sorted().joinToString("&") { "$it=${u.queryParameter(it)}" }
+    return bareHost(u.host) + u.encodedPath.trimEnd('/') + if (query.isEmpty()) "" else "?$query"
+}
