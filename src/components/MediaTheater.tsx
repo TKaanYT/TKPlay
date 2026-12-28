@@ -79,6 +79,7 @@ export function loadPlayerPrefs(): PlayerPrefs {
 }
 import { MagicCircleRing } from "./TempestCrest";
 import { tx } from "../i18n";
+import { VolumeBox } from "./VolumeBox";
 
 type SinkMediaEl = HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
 
@@ -1320,13 +1321,20 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
                             type="range"
                             min={0}
                             max={1}
-                            step={0.02}
+                            step={0.01}
                             value={muted ? 0 : volume}
                             onChange={(e) => {
                               setMuted(false);
                               setVolume(Number(e.target.value));
                             }}
                             className="w-20 tempest-range"
+                          />
+                          <VolumeBox
+                            volume={muted ? 0 : volume}
+                            onChange={(v) => {
+                              setMuted(false);
+                              setVolume(v);
+                            }}
                           />
                         </div>
 

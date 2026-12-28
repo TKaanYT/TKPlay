@@ -68,7 +68,7 @@ object CaptionUi : ToolUi() {
 
     fun file(uri: Uri) = work(tx("Reading the file", "Dosya okunuyor"), tx("Couldn't read the file.", "Dosya okunamadı.")) {
         name = fileName(app, uri)
-        cues = withContext(Dispatchers.IO) { Captions.read(app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString().removePrefix("\uFEFF") }) }
+        cues = withContext(Dispatchers.IO) { Captions.read(readText(app, uri).removePrefix("\uFEFF")) }
         check(cues.isNotEmpty()) { tx("No timed subtitles were found in the file. SRT, VTT and LRC are supported.", "Dosyada zamanlı altyazı bulunamadı. SRT, VTT ve LRC desteklenir.") }
     }
 
@@ -93,7 +93,7 @@ fun CaptionScreen() = ToolPage(tx("Subtitles", "Altyazı")) {
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(::go, Modifier.weight(1f), enabled = ui.busy == null && ui.link.isNotBlank()) { Icon(Icons.Rounded.Subtitles, null, Modifier.size(20.dp)); Text(tx(" Get subtitles", " Altyazıyı al")) }
-        OutlinedButton({ file.launch("*/*") }, Modifier.weight(1f), enabled = ui.busy == null) { Text(tx("Open file", "Dosya aç")) }
+        OutlinedButton({ file.open("*/*") }, Modifier.weight(1f), enabled = ui.busy == null) { Text(tx("Open file", "Dosya aç")) }
     }
     ToolStatus(ui)
     if (ui.cues.isNotEmpty()) {

@@ -138,6 +138,22 @@ suspend fun fileName(context: Context, uri: Uri): String = withContext(Dispatche
         ?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: tx("File", "Dosya")
 }
 
+/** Reads a small text file. A song or video chosen by mistake would fill the phone's memory and close the app. */
+fun readText(context: Context, uri: Uri): String {
+    val limit = 20 * 1024 * 1024
+    val out = java.io.ByteArrayOutputStream()
+    context.contentResolver.openInputStream(uri)!!.use { input ->
+        val part = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(part)
+            if (n < 0) break
+            out.write(part, 0, n)
+            check(out.size() <= limit) { tx("This file is too big to be a text file.", "Bu dosya metin dosyası olamayacak kadar büyük.") }
+        }
+    }
+    return out.toByteArray().decodeToString()
+}
+
 private class Info(val tool: Tool, val icon: ImageVector, val name: String, val text: String)
 
 private val TOOLS = listOf(
@@ -265,7 +281,7 @@ private fun RecognizeScreen() = ToolPage(tx("Music Finder", "Müzik Bul")) {
     )
     if (ui.busy == null) ToolStatus(ui)
     ui.result?.let { Found(it) }
-    OutlinedButton({ file.launch("*/*") }, Modifier.fillMaxWidth(), enabled = ui.busy == null) { Icon(Icons.Rounded.AudioFile, null); Text(tx("  Find from a file", "  Dosyadan bul")) }
+    OutlinedButton({ file.open("*/*") }, Modifier.fillMaxWidth(), enabled = ui.busy == null) { Icon(Icons.Rounded.AudioFile, null); Text(tx("  Find from a file", "  Dosyadan bul")) }
     val old = data.recognized.filter { it != ui.result }
     if (old.isNotEmpty()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -383,7 +399,7 @@ private fun CopyrightScreen() = ToolPage(tx("Copyright Check", "Telif Kontrolü"
     SearchField(ui.link, { ui.link = it }, tx("Video or song link", "Video ya da şarkı bağlantısı"), icon = Icons.Rounded.Link, action = androidx.compose.ui.text.input.ImeAction.Go, onGo = ::go)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(::go, Modifier.weight(1f), enabled = ui.busy == null && ui.link.isNotBlank()) { Text(tx("Check", "Kontrol et")) }
-        OutlinedButton({ file.launch("*/*") }, Modifier.weight(1f), enabled = ui.busy == null) { Icon(Icons.Rounded.AudioFile, null, Modifier.size(20.dp)); Text(tx(" Choose file", " Dosya seç")) }
+        OutlinedButton({ file.open("*/*") }, Modifier.weight(1f), enabled = ui.busy == null) { Icon(Icons.Rounded.AudioFile, null, Modifier.size(20.dp)); Text(tx(" Choose file", " Dosya seç")) }
     }
     ToolStatus(ui)
     ui.report?.let { CopyrightReport(it) }
@@ -486,7 +502,7 @@ private fun ConvertScreen() = ToolPage(tx("Converter", "Dönüştürücü")) {
     var o by remember { mutableStateOf(data.settings.download) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { list -> scope.launch { list.forEach { u -> if (ui.files.none { it.first == u }) ui.files += u to fileName(context, u) } } }
     Text(tx("Takes the sound out of a video on the phone, or turns music into another format. The original file isn't changed.", "Telefondaki bir videonun sesini alır ya da müziği başka biçime çevirir. Özgün dosyaya dokunulmaz."), style = MaterialTheme.typography.bodyMedium, color = look.dim)
-    OutlinedButton({ pick.launch("*/*") }, Modifier.fillMaxWidth(), enabled = ui.busy == null) { Icon(Icons.Rounded.AudioFile, null); Text(tx("  Choose files", "  Dosya seç")) }
+    OutlinedButton({ pick.open("*/*") }, Modifier.fillMaxWidth(), enabled = ui.busy == null) { Icon(Icons.Rounded.AudioFile, null); Text(tx("  Choose files", "  Dosya seç")) }
     ui.files.forEach { f ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(f.second, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

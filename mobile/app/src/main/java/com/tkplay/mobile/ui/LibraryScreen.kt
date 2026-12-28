@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,7 +71,9 @@ import com.tkplay.mobile.data.Store
 import com.tkplay.mobile.data.Track
 import com.tkplay.mobile.data.OnlineList
 import com.tkplay.mobile.data.fold
+import com.tkplay.mobile.engine.Downloads
 import com.tkplay.mobile.player.PlayerState
+import kotlinx.coroutines.CancellationException
 
 private enum class Order(val label: String) { GIVEN(tx("Default", "Varsayılan")), NEW(tx("Newest", "En yeni")), NAME(tx("By name", "Ada göre")), PLAYS(tx("Most played", "En çok çalınan")) }
 
@@ -251,7 +254,10 @@ private fun DeviceFiles(kind: Kind) {
     LaunchedEffect(allowed, kind) {
         if (!allowed) return@LaunchedEffect
         runCatching { Media.adopt(context) }
-        files = Media.device(context, kind)
+        files = try { Media.device(context, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.e("TKPlay", "Couldn't list the files on the phone", e)
+            Downloads.messages.tryEmit(tx("Couldn't read the files on the phone", "Telefondaki dosyalar okunamadı")); emptyList()
+        }
     }
     val list = files
     val audio = kind == Kind.AUDIO

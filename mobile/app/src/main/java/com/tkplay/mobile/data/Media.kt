@@ -95,7 +95,7 @@ object Media {
             else -> null
         }
         val out = ArrayList<Track>()
-        context.contentResolver.query(base, cols, where, inside?.let { arrayOf("$it%") }, "${MediaStore.MediaColumns.TITLE} COLLATE LOCALIZED ASC")?.use { c ->
+        context.contentResolver.query(base, cols, where, inside?.let { arrayOf("$it%") }, null)?.use { c ->
             while (c.moveToNext()) {
                 val uri = ContentUris.withAppendedId(base, c.getLong(0)).toString()
                 out += Track(
@@ -107,6 +107,7 @@ object Media {
                 )
             }
         }
-        out
+        // Sorted here: Android 12 refuses "COLLATE LOCALIZED" in the query and the app closed.
+        out.sortedWith(compareBy(java.text.Collator.getInstance()) { it.title })
     }
 }

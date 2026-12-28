@@ -1,5 +1,8 @@
 package com.tkplay.mobile.ui
 
+import android.content.ActivityNotFoundException
+import android.os.Bundle
+import androidx.activity.result.ActivityResultLauncher
 import com.tkplay.mobile.data.tx
 import com.tkplay.mobile.browser.Browser
 import com.tkplay.mobile.data.Store
@@ -71,6 +74,26 @@ object Nav {
         playerOpen.value = false
         tab.value = Tab.DOWNLOADS
     }
+
+    fun save(to: Bundle) {
+        to.putString("tab", tab.value.name)
+        to.putString("tool", tool.value?.name)
+        to.putString("playlist", playlist.value)
+        to.putBoolean("settings", settingsOpen.value)
+    }
+
+    fun restore(from: Bundle) {
+        Tab.entries.firstOrNull { it.name == from.getString("tab") }?.let { tab.value = it }
+        tool.value = Tool.entries.firstOrNull { it.name == from.getString("tool") }
+        playlist.value = from.getString("playlist")
+        settingsOpen.value = from.getBoolean("settings")
+    }
+}
+
+/** Opens the phone's file or photo picker; some phones have none or don't allow it, and that must not close the app. */
+fun <I> ActivityResultLauncher<I>.open(input: I) {
+    val refused = try { launch(input); false } catch (_: ActivityNotFoundException) { true } catch (_: SecurityException) { true }
+    if (refused) Downloads.messages.tryEmit(tx("This phone has no app to choose files with", "Bu telefonda dosya seçecek uygulama yok"))
 }
 
 class MenuFor(val track: Track, val playlistId: String? = null)

@@ -98,7 +98,7 @@ fun SettingsSheet() = Sheet({ Nav.settingsOpen.value = false }) { close ->
     restoring?.let { uri ->
         ConfirmDialog(tx("Restore the backup?", "Yedek geri yüklensin mi?"), tx("Your playlists, favorites and settings are replaced with the ones in the backup. Downloaded files aren't touched.", "Listelerin, favorilerin ve ayarların yedektekilerle değişir. İndirilen dosyalara dokunulmaz."), tx("Restore", "Geri yükle"), { restoring = null }) {
             scope.launch {
-                val ok = runCatching { withContext(Dispatchers.IO) { Store.restore(context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) } }.isSuccess
+                val ok = runCatching { withContext(Dispatchers.IO) { Store.restore(readText(context, uri)) } }.isSuccess
                 Downloads.messages.tryEmit(if (ok) tx("Backup restored", "Yedek geri yüklendi") else tx("This file isn't a TKPlay backup", "Bu dosya TKPlay yedeği değil"))
             }
         }
@@ -125,7 +125,7 @@ fun SettingsSheet() = Sheet({ Nav.settingsOpen.value = false }) { close ->
         Toggle(tx("Pure black (AMOLED)", "Tam siyah (AMOLED)"), tx("Saves battery on OLED screens", "OLED ekranlarda pil tasarrufu sağlar"), s.amoled) { v -> set { it.copy(amoled = v) } }
         if (!s.amoled) {
             Choices(tx("Background", "Arka plan"), Background.entries.map { it to it.label }, s.background) { v ->
-                if (v == Background.IMAGE) image.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) else set { it.copy(background = v) }
+                if (v == Background.IMAGE) image.open(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) else set { it.copy(background = v) }
             }
             if (s.background == Background.SOLID) FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
                 SOLIDS.forEach { v ->
@@ -158,8 +158,8 @@ fun SettingsSheet() = Sheet({ Nav.settingsOpen.value = false }) { close ->
         Section(tx("Backup", "Yedek"))
         Text(tx("Playlists, favorites, bookmarks and settings are kept in one file.", "Listeler, favoriler, yer imleri ve ayarlar tek dosyada saklanır."), style = MaterialTheme.typography.bodyMedium, color = look.dim)
         Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(10.dp)) {
-            OutlinedButton({ save.launch("TKPlay-yedek.json") }) { Text(tx("Back up", "Yedekle")) }
-            OutlinedButton({ load.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(tx("Restore", "Geri yükle")) }
+            OutlinedButton({ save.open("TKPlay-yedek.json") }) { Text(tx("Back up", "Yedekle")) }
+            OutlinedButton({ load.open(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(tx("Restore", "Geri yükle")) }
         }
 
         Section(tx("Download engine", "İndirme motoru"))

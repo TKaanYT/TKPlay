@@ -37,6 +37,11 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
+import org.junit.Assert.assertEquals
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -163,6 +168,7 @@ class ScreenshotTest {
             queue = s.map { PcTrack(it.id, it.title, it.artist, it.seconds.toDouble()) })
         Store.update { it.copy(pc = PairedPc("h", "SALON-PC", "192.168.1.20:47821", "d", "AAAA")) }
         shot("10_kumanda")
+        typeVolume()
         queueSheet()
         Nav.settingsOpen.value = true; sheet("11_ayarlar"); Nav.settingsOpen.value = false
         Updates.found.value = Update(Latest("9.9.9", mapOf("en" to "Sleep timer and faster search.", "tr" to "Uyku zamanlayıcısı ve daha hızlı arama.")), 100, java.io.File("x")); shot("11b_guncelleme"); Updates.found.value = null
@@ -192,6 +198,22 @@ class ScreenshotTest {
     private fun equalizer(name: String, change: (Eq) -> Eq) {
         Store.settings { it.copy(eq = change(it.eq)) }
         settle(300); click("EQ"); settle(900); sheet(name); ShadowDialog.getLatestDialog().let { d -> d.onBackPressed(); settle(900) }
+    }
+
+    /** The volume box: a typed number is sent when confirmed, and too large a number becomes 100. */
+    private fun typeVolume() {
+        fun nodes(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::nodes)
+        fun box() = nodes((find(activity.window.decorView) as androidx.compose.ui.node.RootForTest).semanticsOwner.unmergedRootSemanticsNode).first { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(tx("Volume percentage", "Ses yüzdesi")) == true }
+        fun type(text: String) {
+            box().config[SemanticsActions.RequestFocus].action!!(); settle(300)
+            box().config[SemanticsActions.SetText].action!!(AnnotatedString(text)); settle(300)
+            if (text == "35") shot("10c_ses_yaz")
+            box().config[SemanticsActions.OnImeAction].action!!(); settle(300)
+        }
+        type("35"); assertEquals(0.35, RemoteClient.state.value.volume, 0.001)
+        type("999"); assertEquals(1.0, RemoteClient.state.value.volume, 0.001)
+        type(""); assertEquals(1.0, RemoteClient.state.value.volume, 0.001)
+        type("70"); assertEquals(0.7, RemoteClient.state.value.volume, 0.001)
     }
 
     /** Dragging must move the band; pulling down must not close the menu. */

@@ -1,5 +1,14 @@
 package com.tkplay.mobile.ui
 
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.tkplay.mobile.data.percent
+import kotlin.math.roundToInt
 import com.tkplay.mobile.data.tx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -247,9 +256,40 @@ private fun ControlScreen(pc: PairedPc) {
                     }
                     var vol by remember { mutableStateOf<Float?>(null) }
                     ThinSlider(vol ?: if (s.muted) 0f else s.volume.toFloat(), { vol = it }, { vol?.let { RemoteClient.command("volume", it.toDouble()) }; vol = null }, Modifier.weight(1f), look.gold)
+                    PercentField(((vol ?: if (s.muted) 0f else s.volume.toFloat()) * 100).roundToInt()) { RemoteClient.command("volume", it / 100.0) }
                 }
             }
     }
+}
+
+/** The volume as a number next to the slider: touch it, type 0–100 and confirm on the keyboard. */
+@Composable
+private fun PercentField(value: Int, onSet: (Int) -> Unit) {
+    val look = LocalLook.current
+    val focus = LocalFocusManager.current
+    // Empty until something is typed; the real volume is only drawn behind it. (Changing the text while the field gets the focus crashes Compose.)
+    var draft by remember { mutableStateOf("") }
+    var typing by remember { mutableStateOf(false) }
+    val style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+    val label = tx("Volume percentage", "Ses yüzdesi")
+    BasicTextField(
+        draft, { draft = it.filter(Char::isDigit).take(3) },
+        Modifier.padding(start = 8.dp).width(64.dp).height(48.dp).clip(RoundedCornerShape(14.dp)).background(look.card)
+            .semantics { contentDescription = label; stateDescription = percent(value) }
+            .onFocusChanged {
+                typing = it.isFocused
+                if (!typing) { draft.toIntOrNull()?.let { n -> onSet(n.coerceAtMost(100)) }; draft = "" }
+            },
+        textStyle = style, singleLine = true, cursorBrush = SolidColor(look.gold),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions { focus.clearFocus() },
+        decorationBox = { field ->
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                if (draft.isEmpty()) Text(percent(value), style = style, color = if (typing) look.dim else style.color)
+                field()
+            }
+        },
+    )
 }
 
 /** The queue on the PC: opens separately, closes with one touch; the control buttons stay below. */

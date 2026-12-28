@@ -25,8 +25,14 @@ class MainActivity : ComponentActivity() {
         // The app is always dark: the status bar icons stay white even when the phone is in light mode.
         val dark = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) handle(intent) else Nav.restore(savedInstanceState)
         setContent { TKPlayApp() }
+    }
+
+    /** Android may close the app while a file is being chosen; the same screen must open again to receive the file. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        Nav.save(outState)
     }
 
     override fun onStart() {

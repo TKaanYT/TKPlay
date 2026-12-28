@@ -16,8 +16,8 @@ android {
         applicationId = "com.tkplay.mobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10821
-        versionName = "1.8.21"
+        versionCode = 10822
+        versionName = "1.8.22"
     }
 
     signingConfigs {

@@ -452,7 +452,7 @@ private fun ScriptSheet(onClose: () -> Unit) = Sheet(onClose) { _ ->
     }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } } }
+            runCatching { withContext(Dispatchers.IO) { readText(context, uri) } }
                 .onSuccess { install(it, uri.lastPathSegment.orEmpty().substringAfterLast('/')) }.onFailure { Downloads.messages.tryEmit(tx("Couldn't read the file", "Dosya okunamadı")) }
         }
     }
@@ -465,7 +465,7 @@ private fun ScriptSheet(onClose: () -> Unit) = Sheet(onClose) { _ ->
     Text(tx("Extensions", "Eklentiler"), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
     Text(tx("Your own scripts and styles that run on websites. Only add them from sources you trust: an extension can read the pages you open.", "Sitelerde çalışacak kendi betiklerin ve stillerin. Yalnızca güvendiğin kaynaklardan ekle: eklenti, girdiğin sayfaları okuyabilir."), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = look.dim)
     SheetRow(Icons.Rounded.Link, tx("Paste a link or code", "Bağlantı ya da kod yapıştır")) { adding = true }
-    SheetRow(Icons.Rounded.Code, tx("Load from a file (.user.js, .css)", "Dosyadan yükle (.user.js, .css)")) { file.launch("*/*") }
+    SheetRow(Icons.Rounded.Code, tx("Load from a file (.user.js, .css)", "Dosyadan yükle (.user.js, .css)")) { file.open("*/*") }
     data.browser.scripts.forEach { s ->
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
