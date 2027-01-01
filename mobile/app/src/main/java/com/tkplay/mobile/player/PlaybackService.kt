@@ -42,6 +42,7 @@ import com.tkplay.mobile.Screen
 import com.tkplay.mobile.browser.Browser
 import com.tkplay.mobile.data.Store
 import com.tkplay.mobile.engine.Engine
+import com.tkplay.mobile.engine.ListenService
 import com.tkplay.mobile.engine.Stream
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +70,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_note) })
         cache = SimpleCache(File(cacheDir, "akis"), LeastRecentlyUsedCacheEvictor(400L * 1024 * 1024), StandaloneDatabaseProvider(this))
+        val sound = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         val equalizer = Equalizer()
         scope.launch { Store.data.map { it.settings.eq }.distinctUntilChanged().collect(equalizer::set) }
         val renderers = object : DefaultRenderersFactory(this) {
@@ -77,10 +79,7 @@ class PlaybackService : MediaSessionService() {
                     .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build()
         }
         val player = ExoPlayer.Builder(this, renderers, Sources())
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                /* handleAudioFocus = */ true,
-            )
+            .setAudioAttributes(sound, /* handleAudioFocus = */ !Store.now.settings.mixAudio)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // The processor wakes when the sound buffer runs low instead of every 10 ms.
@@ -93,6 +92,14 @@ class PlaybackService : MediaSessionService() {
             player.repeatMode = q.repeat
         }
         player.addListener(Recover(player))
+        // Without the audio focus a video in another app doesn't stop the music. While Music Finder listens to the phone it does, so only the video is heard.
+        val calls = Calls(this, player)
+        scope.launch {
+            combine(Store.data.map { it.settings.mixAudio }, ListenService.on) { mix, listening -> mix && !listening }.distinctUntilChanged().collectLatest { mix ->
+                player.setAudioAttributes(sound, !mix)
+                if (mix) calls.watch()
+            }
+        }
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
                 val was = busy.value
@@ -104,7 +111,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { Screen.on.collect { on -> player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build() } }
         // When nothing is playing and the app isn't on the screen, it closes shortly after: notification, decoder, web pages, everything.
         scope.launch {
-            combine(Screen.on, busy) { on, b -> on || b }.collectLatest { needed ->
+            combine(Screen.on, busy, calls.held) { on, b, held -> on || b || held }.collectLatest { needed ->
                 if (needed) return@collectLatest
                 // With an open page or a paused song it waits a little: someone who looks up a code in a message should find their place again.
                 delay(if (player.playbackState == Player.STATE_IDLE && !Browser.awake) IDLE_EMPTY_MS else IDLE_PAUSED_MS)

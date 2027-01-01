@@ -3,6 +3,8 @@ package com.tkplay.mobile
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSessionService
@@ -15,6 +17,7 @@ import com.tkplay.mobile.data.Store
 import com.tkplay.mobile.data.Track
 import com.tkplay.mobile.engine.Downloads
 import com.tkplay.mobile.engine.Engine
+import com.tkplay.mobile.engine.ListenService
 import com.tkplay.mobile.engine.Resolved
 import com.tkplay.mobile.engine.Stream
 import com.tkplay.mobile.player.PlaybackService
@@ -175,6 +178,54 @@ class PlaybackTest {
         PlayerState.toggle(); until("devam") { PlayerState.now.value.playing && PlayerState.positionMs > at }
         PlayerState.stop()
     }
+
+    /** A video in another app takes the audio focus; the music only stops for it when the user wants that. Calls and alarms always stop it. */
+    @Test fun goesOnWithVideosButStopsForCalls() = mixing()
+    /** Android 10 and 11 don't report calls; the app looks itself. */
+    @Test @Config(sdk = [29]) fun goesOnWithVideosButStopsForCallsOnAndroid10() = mixing()
+
+    private fun mixing() {
+        val audio = app.getSystemService(AudioManager::class.java); val system = shadowOf(audio)
+        fun playing() = PlayerState.player?.playWhenReady == true && PlayerState.now.value.playing
+        fun sounds(vararg usage: Int) = system.setActivePlaybackConfigurationsFor(usage.map { AudioAttributes.Builder().setUsage(it).build() }, true)
+        val a = online(1); resolved(a, "ses.m4a")
+        try {
+            PlayerState.play(listOf(a), 0); PlayerState.cycleRepeat()
+            until("çalma") { playing() }
+            assertNull("Ses odağı istenmemeli", system.lastAudioFocusRequest)
+            sounds(AudioAttributes.USAGE_MEDIA); repeat(100) { ShadowSystemClock.advanceBy(Duration.ofMillis(20)); shadowOf(Looper.getMainLooper()).idle() }
+            until("videoyla birlikte çalma") { playing() }
+
+            audio.mode = AudioManager.MODE_IN_CALL; until("aramada durma") { !playing() }
+            audio.mode = AudioManager.MODE_NORMAL; until("aramadan sonra devam") { playing() }
+            sounds(AudioAttributes.USAGE_ALARM); until("alarmda durma") { !playing() }
+            sounds(); until("alarmdan sonra devam") { playing() }
+            sounds(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE); until("yol tarifinde kısılma") { player().volume < 0.5f && playing() }
+            sounds(); until("eski ses") { player().volume == 1f }
+
+            // Paused by the user before the call: stays paused after it.
+            PlayerState.pause(); until("duraklama") { !playing() }
+            audio.mode = AudioManager.MODE_IN_CALL; repeat(150) { ShadowSystemClock.advanceBy(Duration.ofMillis(20)); shadowOf(Looper.getMainLooper()).idle() }
+            audio.mode = AudioManager.MODE_NORMAL; repeat(150) { ShadowSystemClock.advanceBy(Duration.ofMillis(20)); shadowOf(Looper.getMainLooper()).idle() }
+            assertFalse(playing())
+            PlayerState.toggle(); until("sürdürme") { playing() }
+
+            // While Music Finder listens, and when the setting is off, a video stops the music like before.
+            ListenService.on.value = true
+            until("odak isteği") { system.lastAudioFocusRequest != null && playing() }
+            ListenService.on.value = false
+            Store.settings { it.copy(mixAudio = false) }
+            until("ayar kapalı") { playing() }
+            system.lastAudioFocusRequest.let { it.listener ?: it.audioFocusRequest!!.let { r -> r.javaClass.getMethod("getOnAudioFocusChangeListener").invoke(r) as AudioManager.OnAudioFocusChangeListener } }
+                .onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+            until("videoda durma") { !playing() }
+        } finally {
+            ListenService.on.value = false; audio.mode = AudioManager.MODE_NORMAL; sounds()
+            Store.settings { it.copy(mixAudio = true) }; PlayerState.cycleRepeat(); PlayerState.cycleRepeat(); PlayerState.stop()
+        }
+    }
+
+    private fun player() = (running.get().javaClass.getDeclaredField("session").apply { isAccessible = true }.get(running.get()) as androidx.media3.session.MediaSession).player
 
     @Test fun playsOnlineQueueSwitchesToVideoAndReportsErrors() {
         val now = PlayerState.now

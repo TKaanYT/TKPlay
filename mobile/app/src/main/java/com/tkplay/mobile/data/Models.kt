@@ -107,6 +107,8 @@ data class Settings(
     val density: Int = 1,
     val showCovers: Boolean = true,
     val streamHeight: Int = 480,
+    /** The music goes on when another app plays a video. */
+    val mixAudio: Boolean = true,
     val wifiOnly: Boolean = false,
     val parallel: Int = 2,
     val retries: Int = 2,

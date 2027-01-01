@@ -154,6 +154,7 @@ fun SettingsSheet() = Sheet({ Nav.settingsOpen.value = false }) { close ->
 
         Section(tx("Playback", "Çalma"))
         Choices(tx("Online video quality", "Çevrimiçi video kalitesi"), HEIGHTS.take(4), s.streamHeight) { v -> set { it.copy(streamHeight = v) } }
+        Toggle(tx("Keep playing when a video opens", "Video açılınca müzik durmasın"), tx("The music goes on together with the sound of other apps. It still pauses for calls and alarms.", "Müzik diğer uygulamaların sesiyle birlikte çalar. Arama ve alarmda yine durur."), s.mixAudio) { v -> set { it.copy(mixAudio = v) } }
 
         Section(tx("Backup", "Yedek"))
         Text(tx("Playlists, favorites, bookmarks and settings are kept in one file.", "Listeler, favoriler, yer imleri ve ayarlar tek dosyada saklanır."), style = MaterialTheme.typography.bodyMedium, color = look.dim)

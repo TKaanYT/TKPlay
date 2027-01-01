@@ -75,6 +75,7 @@ class ListenService : Service() {
         val p = getSystemService(MediaProjectionManager::class.java).getMediaProjection(android.app.Activity.RESULT_OK, permit) ?: run { RecognizeUi.stopped(); stopSelf(); return START_NOT_STICKY }
         projection = p
         p.registerCallback(object : MediaProjection.Callback() { override fun onStop() { work?.cancel() } }, Handler(Looper.getMainLooper()))
+        on.value = true
         work = scope.launch {
             val result = try { Result.success(identify(p)) } catch (e: CancellationException) { RecognizeUi.stopped(); stopSelf(); throw e } catch (e: Exception) { Result.failure(e) }
             RecognizeUi.finish(result)
@@ -87,6 +88,7 @@ class ListenService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        on.value = false
         projection?.stop()
         super.onDestroy()
     }
@@ -103,6 +105,8 @@ class ListenService : Service() {
         private const val CHANNEL = "dinleme"
         private const val ID = 51
         private const val PERMIT = "permit"
+        /** Listening to the phone right now. */
+        val on = MutableStateFlow(false)
 
         fun start(context: Context, permit: Intent) = ContextCompat.startForegroundService(context, Intent(context, ListenService::class.java).putExtra(PERMIT, permit))
         fun stop(context: Context) { context.stopService(Intent(context, ListenService::class.java)) }
