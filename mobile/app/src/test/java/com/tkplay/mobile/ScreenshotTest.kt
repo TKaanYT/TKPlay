@@ -133,7 +133,7 @@ class ScreenshotTest {
         // The playing bars move while playing and stop when paused (they don't heat the phone).
         assertTrue("Çubuklar oynamıyor", moves())
         PlayerState.now.value.let { n -> playing(n.copy(playing = false)); assertTrue("Duraklayınca çizim sürüyor", !moves()); playing(n) }
-        Nav.download.value = listOf(s[8]); sheet("03_indir_menusu"); Nav.download.value = listOf(s[1]); sheet("03b_indirilmis"); Nav.download.value = s; sheet("03c_toplu"); Nav.download.value = null
+        Nav.download.value = listOf(s[8]); sheet("03_indir_menusu"); Nav.download.value = listOf(s[1]); sheet("03b_indirilmis"); Nav.download.value = s; sheet("03c_toplu"); click(tx("Cover", "Kapak"), ShadowDialog.getLatestDialog().window!!.decorView); sheet("03f_kapak"); Nav.download.value = null
         Nav.menu.value = MenuFor(s[1]); sheet("03d_parca_menusu"); Nav.menu.value = null
         Nav.download.value = listOf(s[8].online(Kind.VIDEO)); settle(900); click(tx("More options", "Diğer seçenekler"), ShadowDialog.getLatestDialog().window!!.decorView); sheet("03e_video_secenekleri"); Nav.download.value = null; settle(900)
         Nav.playerOpen.value = true; shot("04_calar")

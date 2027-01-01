@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Share
@@ -79,6 +80,7 @@ import com.tkplay.mobile.data.Kind
 import com.tkplay.mobile.data.Media
 import com.tkplay.mobile.data.Store
 import com.tkplay.mobile.data.Track
+import com.tkplay.mobile.engine.Covers
 import com.tkplay.mobile.engine.Downloads
 import com.tkplay.mobile.engine.Engine
 import com.tkplay.mobile.player.PlayerState
@@ -158,6 +160,7 @@ private fun TrackMenu(m: MenuFor, onDelete: (Track) -> Unit) = Sheet({ Nav.menu.
             close(); Nav.download.value = listOf(if (audio || video) t.online(if (audio) Kind.VIDEO else Kind.AUDIO) else t)
         }
     }
+    if (t.webUrl != null) SheetRow(Icons.Rounded.Image, tx("Download cover", "Kapağı indir")) { close(); Covers.save(context, listOf(t)) }
     SheetRow(Icons.Rounded.Gavel, tx("Check copyright", "Telifini kontrol et")) { close(); Nav.openTool(Tool.COPYRIGHT); CopyrightUi.check(t) }
     if (t.webUrl != null) SheetRow(Icons.Rounded.Subtitles, tx("Read subtitles", "Altyazısını oku")) { close(); Nav.openTool(Tool.CAPTIONS); CaptionUi.load(t.webUrl) }
     if (t.localUri != null) SheetRow(Icons.Rounded.Transform, tx("Convert to another format", "Başka biçime dönüştür")) { close(); Nav.openTool(Tool.CONVERT); ConvertUi.files.add(android.net.Uri.parse(t.localUri) to t.title) }

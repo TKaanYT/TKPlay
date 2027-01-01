@@ -86,6 +86,9 @@ export const api = {
     content: string,
     outputDir?: string
   ) => invoke<string>("export_subtitle_file", { title, lang, format, content, outputDir }),
+  /** Saves only the cover pictures, into the Covers folder of the download folder. */
+  saveCovers: (items: { url: string; title: string; thumbnail?: string | null }[], listName: string | null) =>
+    invoke<{ saved: string[]; failed: number; folder: string }>("save_covers", { items, listName }),
   fetchTrackLyrics: (params: {
     filePath?: string | null;
     sourceUrl?: string | null;

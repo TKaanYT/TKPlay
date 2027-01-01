@@ -27,7 +27,7 @@ object Media {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, (if (audio) "Music/TKPlay" else "Movies/TKPlay") + folder.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(60).let { if (it.isEmpty()) "" else "/$it" })
+            put(MediaStore.MediaColumns.RELATIVE_PATH, (if (audio) "Music/TKPlay" else "Movies/TKPlay") + subfolder(folder))
             put(MediaStore.MediaColumns.IS_PENDING, 1)
             put(MediaStore.MediaColumns.TITLE, title)
             if (artist.isNotEmpty()) put(MediaStore.MediaColumns.ARTIST, artist)
@@ -47,6 +47,36 @@ object Media {
             throw e
         }
         return uri
+    }
+
+    private fun clean(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim()
+    private fun subfolder(name: String) = clean(name).take(60).let { if (it.isEmpty()) "" else "/$it" }
+
+    /** Saves a picture to Pictures/TKPlay, where the gallery shows it. The same picture isn't saved twice. */
+    fun saveImage(context: Context, bytes: ByteArray, title: String, type: String, folder: String = "") {
+        val resolver = context.contentResolver
+        val target = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val name = clean(title).take(120).ifEmpty { "TKPlay" } + ".$type"
+        val path = "Pictures/TKPlay" + subfolder(folder)
+        resolver.query(
+            target, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.SIZE} = ?",
+            arrayOf(name, "$path/", bytes.size.toString()), null,
+        )?.use { if (it.moveToFirst()) return }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, if (type == "jpg") "image/jpeg" else "image/$type")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, path)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(target, values) ?: error(tx("Couldn't create the file.", "Dosya oluşturulamadı."))
+        try {
+            resolver.openOutputStream(uri).use { (it ?: error(tx("Couldn't write the file.", "Dosya yazılamadı."))).write(bytes) }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
     }
 
     /** Writes text files such as lyrics, subtitles and backups to Downloads/TKPlay. */

@@ -48,6 +48,7 @@ import com.tkplay.mobile.data.Fit
 import com.tkplay.mobile.data.Kind
 import com.tkplay.mobile.data.Store
 import com.tkplay.mobile.data.Track
+import com.tkplay.mobile.engine.Covers
 import com.tkplay.mobile.engine.Downloads
 
 /** A title and chips to choose from. */
@@ -88,24 +89,26 @@ fun DownloadSheet(tracks: List<Track>) = Sheet({ Nav.download.value = null }) { 
     val o = data.settings.download
     fun set(v: DlOptions) = Store.settings { it.copy(download = v) }
     var kind by remember { mutableStateOf(if (tracks.size == 1) tracks[0].kind else Kind.AUDIO) }
+    var cover by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var more by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    val missing = remember(data.library, data.downloads, kind) { Downloads.missing(tracks, kind) }
-    var skipped by remember(kind) { mutableStateOf(emptySet<String>()) }
+    val missing = remember(data.library, data.downloads, kind, cover) { if (cover) tracks.filter { it.webUrl != null }.distinctBy { it.key } else Downloads.missing(tracks, kind) }
+    var skipped by remember(kind, cover) { mutableStateOf(emptySet<String>()) }
     val chosen = missing.filter { it.key !in skipped }
 
     if (tracks.size == 1) SheetTrack(tracks[0])
     else Text(tx("Download ${tracks.size} tracks", "${tracks.size} parçayı indir"), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
     Column(Modifier.padding(horizontal = 24.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(Kind.AUDIO to tx("Music", "Müzik"), Kind.VIDEO to "Video").forEachIndexed { i, (k, label) ->
-                SegmentedButton(kind == k, { kind = k }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+            listOf(Kind.AUDIO to tx("Music", "Müzik"), Kind.VIDEO to "Video", null to tx("Cover", "Kapak")).forEachIndexed { i, (k, label) ->
+                SegmentedButton(if (k == null) cover else !cover && kind == k, { cover = k == null; if (k != null) kind = k }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
             }
         }
         if (tracks.size > 1) {
             val have = tracks.size - missing.size
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (have > 0) tx("$have already here, ${chosen.size} tracks to download", "$have tanesi zaten var, ${chosen.size} parça inecek") else tx("${chosen.size} tracks to download", "${chosen.size} parça inecek"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = look.dim)
+                Text(if (cover) tx("${chosen.size} covers to download", "${chosen.size} kapak inecek") else if (have > 0) tx("$have already here, ${chosen.size} tracks to download", "$have tanesi zaten var, ${chosen.size} parça inecek") else tx("${chosen.size} tracks to download", "${chosen.size} parça inecek"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = look.dim)
                 if (missing.size > 1) TextButton({ picking = !picking }) { Text(if (picking) tx("Hide the list", "Listeyi gizle") else tx("Choose tracks", "Parça seç")) }
             }
             if (picking) missing.forEach { t ->
@@ -117,7 +120,11 @@ fun DownloadSheet(tracks: List<Track>) = Sheet({ Nav.download.value = null }) { 
                 }
             }
         }
-        if (kind == Kind.AUDIO) AudioChoices(o, ::set)
+        if (cover) Text(
+            tx("Only the cover picture is saved, in the largest size the site has. The video isn't downloaded.", "Yalnızca kapak fotoğrafı, sitedeki en büyük boyutuyla kaydedilir. Video indirilmez."),
+            Modifier.padding(top = 14.dp), style = MaterialTheme.typography.bodyMedium, color = look.dim,
+        )
+        else if (kind == Kind.AUDIO) AudioChoices(o, ::set)
         else {
             Choices(tx("Resolution", "Çözünürlük"), HEIGHTS, o.videoHeight) { set(o.copy(videoHeight = it)) }
         }
@@ -126,7 +133,8 @@ fun DownloadSheet(tracks: List<Track>) = Sheet({ Nav.download.value = null }) { 
             Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (more) tx("Hide", "Gizle") else tx("Show", "Göster"), tint = look.dim)
         }
         if (more) {
-            if (kind == Kind.VIDEO) {
+            if (cover) Unit
+            else if (kind == Kind.VIDEO) {
                 Choices(tx("File type", "Dosya türü"), listOf("mp4" to "MP4", "mkv" to "MKV", "webm" to "WEBM"), o.container) { set(o.copy(container = it)) }
                 Choices(tx("Aspect ratio", "Görüntü oranı"), Aspect.entries.map { it to it.label }, o.aspect) { set(o.copy(aspect = it)) }
                 if (o.aspect == Aspect.CUSTOM) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(10.dp)) {
@@ -147,15 +155,16 @@ fun DownloadSheet(tracks: List<Track>) = Sheet({ Nav.download.value = null }) { 
                 Toggle(tx("Add cover image", "Kapak resmi ekle"), if (o.audioFormat == "wav") tx("WAV files can't hold a cover", "WAV dosyası kapak taşıyamaz") else null, o.cover) { set(o.copy(cover = it)) }
                 Toggle(tx("Save the lyrics too", "Sözleri de kaydet"), tx("An SRT/LRC file goes to Downloads/TKPlay", "SRT/LRC dosyası İndirilenler/TKPlay klasörüne konur"), o.subtitles) { set(o.copy(subtitles = it)) }
             }
-            Toggle(tx("Add song info", "Şarkı bilgilerini ekle"), tx("The title, artist and date are written to the file", "Ad, sanatçı ve tarih dosyaya yazılır"), o.tags) { set(o.copy(tags = it)) }
+            if (!cover) Toggle(tx("Add song info", "Şarkı bilgilerini ekle"), tx("The title, artist and date are written to the file", "Ad, sanatçı ve tarih dosyaya yazılır"), o.tags) { set(o.copy(tags = it)) }
             OutlinedTextField(o.folder, { set(o.copy(folder = it.take(60))) }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Text(tx("Subfolder (optional)", "Alt klasör (isteğe bağlı)")) }, singleLine = true)
         }
         Spacer(Modifier.height(12.dp))
         val done = missing.isEmpty()
-        Button({ close(); Downloads.add(chosen, kind) }, Modifier.fillMaxWidth().height(52.dp), enabled = chosen.isNotEmpty()) {
+        Button({ close(); if (cover) Covers.save(context, chosen, o.folder) else Downloads.add(chosen, kind) }, Modifier.fillMaxWidth().height(52.dp), enabled = chosen.isNotEmpty()) {
             Icon(if (done) Icons.Rounded.CheckCircle else Icons.Rounded.Download, null); Spacer(Modifier.width(10.dp))
             Text(
                 when {
+                    cover -> if (tracks.size == 1) tx("Download cover", "Kapağı indir") else tx("Download covers", "Kapakları indir")
                     done && tracks.size == 1 && data.downloads.any { it.track.key == tracks[0].key && it.kind == kind } -> tx("In the download queue", "İndirme sırasında")
                     done -> if (tracks.size == 1) tx("Already downloaded", "Zaten indirildi") else tx("Everything is already downloaded", "Hepsi zaten indirildi")
                     kind == Kind.AUDIO -> tx("Download music", "Müziği indir")
@@ -164,7 +173,7 @@ fun DownloadSheet(tracks: List<Track>) = Sheet({ Nav.download.value = null }) { 
             )
         }
         Text(
-            (if (kind == Kind.AUDIO) tx("Music", "Müzik") else tx("Movies", "Filmler")).plus("/TKPlay").plus(if (o.folder.isBlank()) "" else "/" + o.folder).let { tx("Saved to $it.", "$it klasörüne kaydedilir.") } + if (kind == Kind.VIDEO) tx(" If this quality isn't available, the closest lower one is used.", " Bu kalite yoksa en yakın düşüğü iner.") else "",
+            (if (cover) tx("Pictures", "Resimler") else if (kind == Kind.AUDIO) tx("Music", "Müzik") else tx("Movies", "Filmler")).plus("/TKPlay").plus(if (o.folder.isBlank()) "" else "/" + o.folder).let { tx("Saved to $it.", "$it klasörüne kaydedilir.") } + if (kind == Kind.VIDEO && !cover) tx(" If this quality isn't available, the closest lower one is used.", " Bu kalite yoksa en yakın düşüğü iner.") else "",
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = look.dim,
         )
     }

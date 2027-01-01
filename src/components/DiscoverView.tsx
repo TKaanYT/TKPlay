@@ -13,6 +13,7 @@ import {
   Film,
   Globe,
   Headphones,
+  Image as ImageIcon,
   Link2,
   ListMusic,
   Loader2,
@@ -90,7 +91,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [mediaInfo, setMediaInfo] = useState<MediaInfo | null>(null);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
 
-  const [mode, setMode] = useState<"audio" | "video">(settings.defaultMode);
+  const [mode, setMode] = useState<"audio" | "video" | "cover">(settings.defaultMode);
   const [selectedVideoHeight, setSelectedVideoHeight] = useState<number>(settings.defaultVideoHeight);
   const [selectedContainer, setSelectedContainer] = useState<"mp4" | "mkv" | "webm">("mp4");
   const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>("original");
@@ -280,8 +281,44 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     return ` · ${aspectRatio}`;
   };
 
+  const saveCovers = async (items: { url: string; title: string; thumbnail?: string | null }[], listName: string | null = null) => {
+    setQueuing(true);
+    try {
+      onNotify("info", tx("Cover", "Kapak"), items.length > 1 ? tx(`Downloading ${items.length} covers...`, `${items.length} kapak indiriliyor...`) : tx("Downloading the cover...", "Kapak indiriliyor..."));
+      const r = await api.saveCovers(items.map(({ url, title, thumbnail }) => ({ url, title, thumbnail })), listName);
+      if (items.length === 1) onNotify("success", tx("Cover Downloaded", "Kapak İndirildi"), r.saved[0]);
+      else
+        onNotify(
+          r.failed ? "info" : "success",
+          tx(`${r.saved.length} Covers Downloaded`, `${r.saved.length} Kapak İndirildi`),
+          r.folder + (r.failed ? tx(` · ${r.failed} had no cover`, ` · ${r.failed} tanesinin kapağı bulunamadı`) : "")
+        );
+    } catch (err) {
+      onNotify("error", tx("Couldn't Download Cover", "Kapak İndirilemedi"), String(err));
+    } finally {
+      setQueuing(false);
+    }
+  };
+
+  const chooseCover = () => {
+    setMode("cover");
+    // Songs that are already downloaded were unticked; their covers can still be wanted.
+    if (onlyMissing)
+      setSelectedEntries((prev) => {
+        const next = { ...prev };
+        for (const r of Object.values(syncMap)) if (r.state !== "missing") next[r.key] = true;
+        return next;
+      });
+  };
+
   const handleConfirmDownload = async () => {
     if (!mediaInfo) return;
+    if (mode === "cover") {
+      if (!mediaInfo.isPlaylist) return saveCovers([mediaInfo]);
+      const picked = mediaInfo.entries.filter((e) => selectedEntries[e.id || e.url]);
+      if (picked.length === 0) return onNotify("info", tx("Nothing Selected", "Seçim Gerekli"), tx("Select at least one track.", "En az bir parça seçin."));
+      return saveCovers(picked, createPlaylistFolder ? mediaInfo.title : null);
+    }
     setQueuing(true);
     try {
       const audioPreset =
@@ -536,8 +573,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const urlDetected = isLikelyUrl(query);
   // Compare with the files on disk when a playlist is opened (or the mode / folder option changes).
   useEffect(() => {
-    if (!mediaInfo?.isPlaylist || mediaInfo.entries.length === 0) {
+    if (!mediaInfo?.isPlaylist || mediaInfo.entries.length === 0 || mode === "cover") {
       setSyncMap({});
+      setSyncChecking(false);
       return;
     }
     let cancelled = false;
@@ -886,9 +924,19 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <Film className="w-3.5 h-3.5" />
                 <span>Video</span>
               </button>
+              <button
+                type="button"
+                onClick={chooseCover}
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                  mode === "cover" ? "tk-chip-active" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{tx("Cover", "Kapak")}</span>
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+            {mode !== "cover" && <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -918,11 +966,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   {mode === "audio" ? tx("Download with Subtitles / Lyrics (.lrc/.srt)", "Altyazı / Sözlerle İndir (.lrc/.srt)") : tx("Download with Subtitles", "Altyazı ile İndir")}
                 </span>
               </label>
-            </div>
+            </div>}
           </div>
 
           {/* Formats Grid */}
-          {mode === "audio" ? (
+          {mode === "cover" ? (
+            <p className="text-xs text-slate-400">
+              {tx("Only the cover picture is saved, in the largest size the site has. The video isn't downloaded.", "Yalnızca kapak fotoğrafı, sitedeki en büyük boyutuyla kaydedilir. Video indirilmez.")}
+            </p>
+          ) : mode === "audio" ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
               {mediaInfo.audioPresets.map((preset) => {
                 const active = selectedAudioPresetId === preset.id;
@@ -1052,7 +1104,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           )}
 
           {/* YouTube Subtitle Studio */}
-          {!mediaInfo.isPlaylist && (
+          {!mediaInfo.isPlaylist && mode !== "cover" && (
             <div className="p-3.5 rounded-xl bg-black/25 border border-white/[0.07] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
@@ -1204,7 +1256,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   <span className="font-semibold text-white">
                     {Object.values(selectedEntries).filter(Boolean).length} / {mediaInfo.entries.length}{tx(" selected", " seçili")}
                   </span>
-                  <label
+                  {mode !== "cover" && <label
                     className="flex items-center gap-1.5 text-slate-300 cursor-pointer"
                     title={tx("Unticks the tracks you have already downloaded", "Daha önce indirdiğin parçaları otomatik olarak seçimden çıkarır")}
                   >
@@ -1218,7 +1270,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       className="accent-white w-3.5 h-3.5"
                     />
                     <span>{tx("Download only missing ones", "Sadece eksikleri indir")}</span>
-                  </label>
+                  </label>}
                   <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1226,7 +1278,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       onChange={(e) => setCreatePlaylistFolder(e.target.checked)}
                       className="accent-white w-3.5 h-3.5"
                     />
-                    <span>{tx("Own folder & Playlist", "Ayrı klasör & Çalma Listesi")}</span>
+                    <span>{mode === "cover" ? tx("Own folder", "Ayrı klasör") : tx("Own folder & Playlist", "Ayrı klasör & Çalma Listesi")}</span>
                   </label>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -1361,7 +1413,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           {/* Footer CTA */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.07]">
             <span className="text-[11px] text-slate-500 font-mono truncate max-w-md">
-              {settings.downloadDir}
+              {settings.downloadDir}{mode === "cover" && "\\Covers"}
             </span>
             <button
               type="button"
@@ -1371,7 +1423,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             >
               {queuing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
               <span>
-                {mediaInfo.isPlaylist
+                {mode === "cover"
+                  ? mediaInfo.isPlaylist ? tx("Download Covers", "Kapakları İndir") : tx("Download Cover", "Kapağı İndir")
+                  : mediaInfo.isPlaylist
                   ? tx("Download Selected in Order", "Seçilenleri Sırayla İndir")
                   : mode === "audio"
                     ? tx("Download Music", "Müziği İndir")
@@ -1425,7 +1479,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     <p className="text-[11px] text-slate-400 mt-1 truncate">{item.uploader}</p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06]">
+                  <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 pt-2 border-t border-white/[0.06]">
                     <button
                       type="button"
                       onClick={() =>
@@ -1459,6 +1513,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     >
                       <Download className="w-3 h-3" />
                       <span>{tx("Download", "İndir")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={queuing}
+                      onClick={() => saveCovers([item])}
+                      title={tx("Download only the cover", "Yalnızca kapağı indir")}
+                      aria-label={tx("Download only the cover", "Yalnızca kapağı indir")}
+                      className="tk-btn-ghost px-2 rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-50"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>

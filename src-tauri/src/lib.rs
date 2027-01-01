@@ -3,6 +3,7 @@ mod i18n;
 mod browser;
 mod catalog;
 mod copyright;
+mod covers;
 mod db;
 mod downloader;
 mod engine;
@@ -377,6 +378,17 @@ async fn export_subtitle_file(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(settings.download_dir);
     engine::save_subtitle_file(&title, &lang, &format, &content, &dir).await
+}
+
+#[tauri::command]
+async fn save_covers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<covers::CoverRequest>,
+    list_name: Option<String>,
+) -> Result<covers::CoverResult, String> {
+    let settings = state.db.load_settings();
+    covers::save(&app, items, &settings.download_dir, list_name.as_deref(), &settings.cookies_browser).await
 }
 
 #[tauri::command]
@@ -1284,6 +1296,7 @@ pub fn run() {
             convert_local_to_audio,
             fetch_subtitle_content,
             export_subtitle_file,
+            save_covers,
             fetch_track_lyrics,
             save_track_lyrics_sidecar,
             browser_create_tab,
