@@ -120,6 +120,9 @@ export interface ResolvedStream {
 export type AspectRatioOption = "original" | "16:9" | "9:16" | "4:3" | "1:1" | "21:9" | "custom";
 export type FitModeOption = "crop" | "pad" | "stretch";
 
+export type VideoCodec = "h264" | "h265" | "vp9" | "av1";
+export type SoundCodec = "aac" | "opus" | "mp3";
+
 export interface DownloadRequest {
   url: string;
   title: string;
@@ -145,6 +148,11 @@ export interface DownloadRequest {
   downloadSubtitles?: boolean;
   speedLimit?: string | null;
   referer?: string | null;
+  /** Only this part is downloaded: start and end in seconds. */
+  clip?: [number, number] | null;
+  /** The codecs inside a video; null: as the site gives them. */
+  videoCodec?: VideoCodec | null;
+  soundCodec?: SoundCodec | null;
 }
 
 export interface DownloadTask {

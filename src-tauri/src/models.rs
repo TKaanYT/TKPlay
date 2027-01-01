@@ -219,6 +219,29 @@ pub struct DownloadRequest {
     pub speed_limit: Option<String>,
     #[serde(default)]
     pub referer: Option<String>,
+    /// Only this part is downloaded: start and end in seconds.
+    #[serde(default)]
+    pub clip: Option<(f64, f64)>,
+    /// The codecs inside a video; none: as the site gives them.
+    #[serde(default)]
+    pub video_codec: Option<String>, // "h264" | "h265" | "vp9" | "av1"
+    #[serde(default)]
+    pub sound_codec: Option<String>, // "aac" | "opus" | "mp3"
+}
+
+impl DownloadRequest {
+    /// The link the queue and the library keep. A clip carries its times, so it isn't taken for the whole video.
+    pub fn saved_url(&self) -> String {
+        match self.clip {
+            Some((from, to)) => format!("{}#t={from:.1},{to:.1}", self.url),
+            None => self.url.clone(),
+        }
+    }
+}
+
+/// Is this the saved link of a clip (see `DownloadRequest::saved_url`)?
+pub fn is_clip_url(url: &str) -> bool {
+    url.rsplit_once("#t=").is_some_and(|(_, t)| t.contains(','))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

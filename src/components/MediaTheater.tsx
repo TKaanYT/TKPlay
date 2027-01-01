@@ -546,6 +546,13 @@ export const MediaTheater: React.FC<MediaTheaterProps> = ({
     }
   }, []);
 
+  // The clip editor is about to play: two sounds at once would be confusing.
+  useEffect(() => {
+    const quiet = () => void runCommand({ action: "pause" } as PlayerCommand);
+    window.addEventListener("tk-preview-play", quiet);
+    return () => window.removeEventListener("tk-preview-play", quiet);
+  }, [runCommand]);
+
   // Commands from the system tray and the remote control.
   useEffect(() => {
     const unlisteners: (() => void)[] = [];

@@ -18,6 +18,7 @@ import {
   ListMusic,
   Loader2,
   Save,
+  Scissors,
   Search,
   Sparkles,
   Square,
@@ -34,6 +35,8 @@ import type {
   SearchResult,
   SubtitleTrack,
   PlaylistSyncStatus,
+  SoundCodec,
+  VideoCodec,
 } from "../types";
 import {
   formatBytes,
@@ -44,6 +47,7 @@ import {
   missingNotice,
   normalizeUrl,
 } from "../utils";
+import { ClipEditor, clipLabel, type ClipRange } from "./ClipEditor";
 import { MissingSongs } from "./MissingSongs";
 import { tx } from "../i18n";
 
@@ -60,6 +64,21 @@ interface DiscoverViewProps {
   onRefreshLibrary: () => Promise<void>;
   onNotify: (kind: "info" | "success" | "error", title: string, message: string) => void;
 }
+
+const VIDEO_CODECS: { id: VideoCodec | null; label: string; hint: string }[] = [
+  { id: null, label: tx("Auto", "Otomatik"), hint: tx("Fastest: the video is saved as the site gives it. MP4 gets H.264 when the site has it.", "En hızlısı: video sitenin verdiği gibi kaydedilir. MP4'te, sitede varsa H.264 gelir.") },
+  { id: "h264", label: "H.264", hint: tx("Opens everywhere: editing programs, phones, TVs and old devices.", "Her yerde açılır: kurgu programları, telefonlar, televizyonlar ve eski cihazlar.") },
+  { id: "h265", label: "H.265 (HEVC)", hint: tx("Smaller files. Opens in most new devices and editing programs.", "Daha küçük dosya. Çoğu yeni cihaz ve kurgu programı açar.") },
+  { id: "vp9", label: "VP9", hint: tx("YouTube's own codec. Some editing programs don't open it.", "YouTube'un kendi kodeki. Bazı kurgu programları açmaz.") },
+  { id: "av1", label: "AV1", hint: tx("The smallest files, but old devices and programs don't open it.", "En küçük dosya, ama eski cihazlar ve programlar açmaz.") },
+];
+const SOUND_CODECS: { id: SoundCodec | null; label: string }[] = [
+  { id: null, label: tx("Auto", "Otomatik") },
+  { id: "aac", label: "AAC" },
+  { id: "opus", label: "Opus" },
+  { id: "mp3", label: "MP3" },
+];
+const CODECS_KEY = "tkplay_codecs_v1";
 
 const ASPECT_RATIO_OPTIONS: { id: AspectRatioOption; label: string }[] = [
   { id: "original", label: tx("Original", "Orijinal") },
@@ -91,9 +110,29 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [mediaInfo, setMediaInfo] = useState<MediaInfo | null>(null);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
 
-  const [mode, setMode] = useState<"audio" | "video" | "cover">(settings.defaultMode);
+  const [mode, setMode] = useState<"audio" | "video" | "clip" | "cover">(settings.defaultMode);
+  /** What a clip is saved as, and its part of the video (null: not chosen yet). */
+  const [clipKind, setClipKind] = useState<"audio" | "video">("video");
+  const [clipRange, setClipRange] = useState<ClipRange | null>(null);
+  const kind = mode === "clip" ? clipKind : mode;
   const [selectedVideoHeight, setSelectedVideoHeight] = useState<number>(settings.defaultVideoHeight);
   const [selectedContainer, setSelectedContainer] = useState<"mp4" | "mkv" | "webm">("mp4");
+  const [codecs, setCodecs] = useState<{ video: VideoCodec | null; sound: SoundCodec | null }>(() => {
+    try {
+      return { video: null, sound: null, ...JSON.parse(localStorage.getItem(CODECS_KEY) || "{}") };
+    } catch {
+      return { video: null, sound: null };
+    }
+  });
+  const pickCodecs = (next: typeof codecs) => {
+    setCodecs(next);
+    localStorage.setItem(CODECS_KEY, JSON.stringify(next));
+  };
+  // WEBM holds only VP9 or AV1 with Opus; the choice comes back with another file type.
+  const videoCodecs = VIDEO_CODECS.filter((c) => selectedContainer !== "webm" || !c.id || c.id === "vp9" || c.id === "av1");
+  const soundCodecs = SOUND_CODECS.filter((c) => selectedContainer !== "webm" || !c.id || c.id === "opus");
+  const videoCodec = videoCodecs.find((c) => c.id === codecs.video) ?? VIDEO_CODECS[0];
+  const soundCodec = soundCodecs.find((c) => c.id === codecs.sound) ?? SOUND_CODECS[0];
   const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>("original");
   const [fitMode, setFitMode] = useState<FitModeOption>("crop");
   const [customWidth, setCustomWidth] = useState<number>(1440);
@@ -178,6 +217,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     try {
       const info = await api.inspectUrl(clean, allowPlaylist, referer);
       setMediaInfo(info);
+      setClipRange(null);
+      if (info.isPlaylist || !info.duration) setMode((m) => (m === "clip" ? settings.defaultMode : m));
       setPlaylistFilter("");
       setVisibleEntryLimit(250);
       if (info.videoFormats.length > 0) {
@@ -329,9 +370,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         mediaInfo.videoFormats[0];
 
       const qualityLabel =
-        mode === "audio"
+        kind === "audio"
           ? audioPreset.label
-          : `${chosenVideo?.qualityLabel || `${selectedVideoHeight}p`} · ${selectedContainer.toUpperCase()}${buildAspectLabel()}`;
+          : `${chosenVideo?.qualityLabel || `${selectedVideoHeight}p`} · ${selectedContainer.toUpperCase()}${videoCodec.id ? ` · ${videoCodec.label}` : ""}${buildAspectLabel()}`;
 
       if (mediaInfo.isPlaylist && mediaInfo.entries.length > 0) {
         const picked = mediaInfo.entries.filter((e) => selectedEntries[e.id || e.url]);
@@ -369,10 +410,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             uploader: item.uploader,
             thumbnail: item.thumbnail,
             duration: item.duration,
-            mode,
+            mode: mode === "audio" ? "audio" : "video",
             formatId: null,
             maxHeight: mode === "video" ? selectedVideoHeight : null,
             container: mode === "video" ? selectedContainer : null,
+            videoCodec: mode === "video" ? videoCodec.id : null,
+            soundCodec: mode === "video" ? soundCodec.id : null,
             audioFormat: mode === "audio" ? audioPreset.format : null,
             audioBitrate: mode === "audio" ? audioPreset.bitrate : null,
             qualityLabel,
@@ -391,27 +434,33 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         }
         onNotify("success", tx("Added to Queue", "Kuyruğa Eklendi"), tx(`${picked.length} tracks will download one after another.`, `${picked.length} parça sırayla indirilecek.`));
       } else {
+        // With both ends untouched it is the whole video: the usual, faster download.
+        const clip = mode === "clip" && clipRange && clipRange[1] - clipRange[0] < (mediaInfo.duration ?? 0) ? clipRange : null;
         await onStartDownload({
           url: mediaInfo.url,
-          title: mediaInfo.title,
+          title: clip ? `${mediaInfo.title} (${clipLabel(clip)})` : mediaInfo.title,
           uploader: mediaInfo.uploader,
           thumbnail: mediaInfo.thumbnail,
-          duration: mediaInfo.duration,
-          mode,
-          formatId: mode === "video" ? chosenVideo?.formatId ?? null : null,
-          maxHeight: mode === "video" ? selectedVideoHeight : null,
-          container: mode === "video" ? selectedContainer : null,
-          audioFormat: mode === "audio" ? audioPreset.format : null,
-          audioBitrate: mode === "audio" ? audioPreset.bitrate : null,
-          qualityLabel,
+          duration: clip ? clip[1] - clip[0] : mediaInfo.duration,
+          clip,
+          mode: kind === "audio" ? "audio" : "video",
+          formatId: kind === "video" ? chosenVideo?.formatId ?? null : null,
+          maxHeight: kind === "video" ? selectedVideoHeight : null,
+          container: kind === "video" ? selectedContainer : null,
+          videoCodec: kind === "video" ? videoCodec.id : null,
+          soundCodec: kind === "video" ? soundCodec.id : null,
+          audioFormat: kind === "audio" ? audioPreset.format : null,
+          audioBitrate: kind === "audio" ? audioPreset.bitrate : null,
+          qualityLabel: clip ? `${tx("Clip", "Klip")} · ${qualityLabel}` : qualityLabel,
           embedThumbnail: embedThumb,
           embedMetadata: embedMeta,
           outputDir: settings.downloadDir,
-          aspectRatio: mode === "video" ? aspectRatio : null,
-          customWidth: mode === "video" && aspectRatio === "custom" ? customWidth : null,
-          customHeight: mode === "video" && aspectRatio === "custom" ? customHeight : null,
-          fitMode: mode === "video" ? fitMode : null,
-          downloadSubtitles: downloadSubsInVideo,
+          aspectRatio: kind === "video" ? aspectRatio : null,
+          customWidth: kind === "video" && aspectRatio === "custom" ? customWidth : null,
+          customHeight: kind === "video" && aspectRatio === "custom" ? customHeight : null,
+          fitMode: kind === "video" ? fitMode : null,
+          // The times of the subtitles belong to the whole video.
+          downloadSubtitles: clip ? false : downloadSubsInVideo,
           referer: mediaInfo.referer || null,
         });
       }
@@ -517,6 +566,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           mode: batchMode,
           maxHeight: batchMode === "video" ? batchHeight : null,
           container: batchMode === "video" ? "mp4" : null,
+          videoCodec: batchMode === "video" ? codecs.video : null,
+          soundCodec: batchMode === "video" ? codecs.sound : null,
           audioFormat: batchMode === "audio" ? "mp3" : null,
           audioBitrate: batchMode === "audio" ? "320" : null,
           qualityLabel: batchMode === "audio" ? "MP3 · 320 kbps" : `${batchHeight}p · MP4`,
@@ -573,7 +624,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const urlDetected = isLikelyUrl(query);
   // Compare with the files on disk when a playlist is opened (or the mode / folder option changes).
   useEffect(() => {
-    if (!mediaInfo?.isPlaylist || mediaInfo.entries.length === 0 || mode === "cover") {
+    if (!mediaInfo?.isPlaylist || mediaInfo.entries.length === 0 || mode === "cover" || mode === "clip") {
       setSyncMap({});
       setSyncChecking(false);
       return;
@@ -924,6 +975,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <Film className="w-3.5 h-3.5" />
                 <span>Video</span>
               </button>
+              {!mediaInfo.isPlaylist && !!mediaInfo.duration && (
+                <button
+                  type="button"
+                  onClick={() => setMode("clip")}
+                  className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                    mode === "clip" ? "tk-chip-active" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <Scissors className="w-3.5 h-3.5" />
+                  <span>{tx("Clip", "Klip")}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={chooseCover}
@@ -955,7 +1018,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 />
                 <span>{tx("Metadata", "Meta Veri")}</span>
               </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
+              {mode !== "clip" && <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={downloadSubsInVideo}
@@ -965,16 +1028,43 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <span>
                   {mode === "audio" ? tx("Download with Subtitles / Lyrics (.lrc/.srt)", "Altyazı / Sözlerle İndir (.lrc/.srt)") : tx("Download with Subtitles", "Altyazı ile İndir")}
                 </span>
-              </label>
+              </label>}
             </div>}
           </div>
+
+          {mode === "clip" && !!mediaInfo.duration && (
+            <>
+              <ClipEditor
+                key={mediaInfo.url}
+                url={mediaInfo.url}
+                duration={mediaInfo.duration}
+                poster={mediaInfo.thumbnail}
+                range={clipRange ?? [0, mediaInfo.duration]}
+                onRange={setClipRange}
+              />
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <span>{tx("Save as", "Kaydet:")}</span>
+                {(["video", "audio"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setClipKind(k)}
+                    className={`h-8 px-3.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${clipKind === k ? "tk-chip-active" : "tk-chip"}`}
+                  >
+                    {k === "video" ? <Film className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
+                    <span>{k === "video" ? "Video" : tx("Only the sound", "Yalnızca ses")}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           {/* Formats Grid */}
           {mode === "cover" ? (
             <p className="text-xs text-slate-400">
               {tx("Only the cover picture is saved, in the largest size the site has. The video isn't downloaded.", "Yalnızca kapak fotoğrafı, sitedeki en büyük boyutuyla kaydedilir. Video indirilmez.")}
             </p>
-          ) : mode === "audio" ? (
+          ) : kind === "audio" ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
               {mediaInfo.audioPresets.map((preset) => {
                 const active = selectedAudioPresetId === preset.id;
@@ -1030,11 +1120,53 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       <p className="font-semibold text-xs sm:text-sm text-white">{fmt.qualityLabel}</p>
                       <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
                         <span>{fmt.fps ? `${Math.round(fmt.fps)} FPS` : "Auto"}</span>
-                        <span className="font-mono">{formatBytes(fmt.filesizeApprox)}</span>
+                        {mode !== "clip" && <span className="font-mono">{formatBytes(fmt.filesizeApprox)}</span>}
                       </div>
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-black/25 border border-white/[0.07] space-y-2.5">
+                <div className="flex flex-wrap gap-x-8 gap-y-3">
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-200">{tx("Video codec", "Video kodeki")}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {videoCodecs.map((c) => (
+                        <button
+                          key={c.label}
+                          type="button"
+                          aria-pressed={videoCodec.id === c.id}
+                          onClick={() => pickCodecs({ ...codecs, video: c.id })}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${videoCodec.id === c.id ? "tk-chip-active" : "tk-chip"}`}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-200">{tx("Sound codec", "Ses kodeki")}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {soundCodecs.map((c) => (
+                        <button
+                          key={c.label}
+                          type="button"
+                          aria-pressed={soundCodec.id === c.id}
+                          onClick={() => pickCodecs({ ...codecs, sound: c.id })}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${soundCodec.id === c.id ? "tk-chip-active" : "tk-chip"}`}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  {videoCodec.hint}
+                  {videoCodec.id && mode !== "clip" &&
+                    ` ${tx("If the site doesn't have it at this quality, the video is converted after the download; long or 4K videos take a while.", "Site bu kalitede vermiyorsa video indikten sonra dönüştürülür; uzun ya da 4K videolarda zaman alır.")}`}
+                </p>
               </div>
 
               {/* Clean Aspect Ratio Row */}
@@ -1104,7 +1236,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           )}
 
           {/* YouTube Subtitle Studio */}
-          {!mediaInfo.isPlaylist && mode !== "cover" && (
+          {!mediaInfo.isPlaylist && mode !== "cover" && mode !== "clip" && (
             <div className="p-3.5 rounded-xl bg-black/25 border border-white/[0.07] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
@@ -1427,6 +1559,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   ? mediaInfo.isPlaylist ? tx("Download Covers", "Kapakları İndir") : tx("Download Cover", "Kapağı İndir")
                   : mediaInfo.isPlaylist
                   ? tx("Download Selected in Order", "Seçilenleri Sırayla İndir")
+                  : mode === "clip"
+                    ? tx("Download Clip", "Klibi İndir")
                   : mode === "audio"
                     ? tx("Download Music", "Müziği İndir")
                     : tx("Download Video", "Videoyu İndir")}

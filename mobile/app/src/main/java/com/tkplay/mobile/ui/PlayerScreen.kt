@@ -1,5 +1,6 @@
 package com.tkplay.mobile.ui
 
+import com.tkplay.mobile.data.isClip
 import com.tkplay.mobile.data.tx
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -345,7 +346,8 @@ private fun LyricsPanel(t: Track, now: NowPlaying) {
     val context = LocalContext.current
     val lyrics by produceState<Lyrics?>(null, t.id, custom) {
         value = null; failed = false
-        val found = runCatching { LyricsApi.find(t.title, t.artist, t.seconds, custom) }.getOrNull()
+        // The times of the whole song's lyrics don't fit a clip.
+        val found = if (isClip(t.webUrl) && custom == null) null else runCatching { LyricsApi.find(t.title, t.artist, t.seconds, custom) }.getOrNull()
         failed = found == null
         value = found
     }

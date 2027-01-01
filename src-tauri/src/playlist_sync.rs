@@ -117,7 +117,8 @@ pub fn compare(
     let mut lib_by_id: std::collections::HashMap<String, String> = Default::default();
     let mut lib_by_url: std::collections::HashMap<String, String> = Default::default();
     for item in library {
-        if item.media_type != want_media || !Path::new(&item.file_path).is_file() {
+        // A clip is only a part of the song.
+        if item.media_type != want_media || crate::models::is_clip_url(&item.source_url) || !Path::new(&item.file_path).is_file() {
             continue;
         }
         if let Some(id) = video_id_from_url(&item.source_url) {

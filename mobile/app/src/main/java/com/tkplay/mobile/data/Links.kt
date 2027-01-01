@@ -19,11 +19,17 @@ fun youTubeId(url: String): String? {
     return id?.takeIf(videoIdPattern::matches)
 }
 
+/** A clip's link carries its times, so it isn't taken for the whole video. */
+private val clipTimes = Regex("#t=[\\d.]+,[\\d.]+$")
+fun isClip(url: String?) = url != null && clipTimes.containsMatchIn(url)
+fun wholeLink(url: String) = url.replace(clipTimes, "")
+
 /** Sharing extras (si, utm_…) and m./www. shouldn't make the same track download twice. */
 fun linkKey(url: String): String {
-    youTubeId(url)?.let { return "yt:$it" }
+    val clip = clipTimes.find(url)?.value.orEmpty()
+    youTubeId(url)?.let { return "yt:$it$clip" }
     val u = url.trim().toHttpUrlOrNull() ?: return url.trim()
     val query = u.queryParameterNames.filterNot { it.startsWith("utm_") || it in setOf("si", "igsh", "igshid", "fbclid", "feature", "is_from_webapp", "sender_device", "_r", "_t") }
         .sorted().joinToString("&") { "$it=${u.queryParameter(it)}" }
-    return bareHost(u.host) + u.encodedPath.trimEnd('/') + if (query.isEmpty()) "" else "?$query"
+    return bareHost(u.host) + u.encodedPath.trimEnd('/') + (if (query.isEmpty()) "" else "?$query") + clip
 }

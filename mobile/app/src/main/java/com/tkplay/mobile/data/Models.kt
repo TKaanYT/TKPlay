@@ -1,6 +1,8 @@
 package com.tkplay.mobile.data
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
+import kotlin.math.roundToLong
 
 @Serializable
 enum class Kind { AUDIO, VIDEO }
@@ -32,6 +34,28 @@ data class Track(
     fun online(kind: Kind = this.kind) = copy(id = "web:$webUrl", localUri = null, kind = kind, label = "")
 }
 
+/** A part of a video, in seconds. */
+@Serializable
+data class Clip(val from: Double, val to: Double) {
+    val length get() = to - from
+
+    /** The track this part is saved as: "Song (1:05–1:12)". */
+    fun of(t: Track) = t.copy(
+        title = "${t.title} (${short(from)}–${short(to)})", seconds = length.roundToLong().coerceAtLeast(1),
+        webUrl = t.webUrl?.let { String.format(Locale.US, "%s#t=%.1f,%.1f", wholeLink(it), from, to) },
+    )
+
+    companion object {
+        /** 65.5 → "1:05.5" */
+        fun clock(t: Double): String {
+            val tenths = (t * 10).roundToLong()
+            val s = tenths / 10
+            return (if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) else String.format(Locale.US, "%d:%02d", s / 60, s % 60)) + ".${tenths % 10}"
+        }
+        private fun short(t: Double) = clock(t).removeSuffix(".0")
+    }
+}
+
 @Serializable
 data class Playlist(val id: String, val name: String, val tracks: List<Track> = emptyList())
 
@@ -60,6 +84,9 @@ data class DlOptions(
     val audioBitrate: Int = 320,
     val videoHeight: Int = 720,
     val container: String = "mp4",
+    /** The codecs inside a video: h264, h265, vp9, av1 and aac, opus, mp3; "auto" keeps what the site gives. */
+    val videoCodec: String = "auto",
+    val soundCodec: String = "auto",
     val aspect: Aspect = Aspect.ORIGINAL,
     val fit: Fit = Fit.CROP,
     val customWidth: Int = 1080,
@@ -134,6 +161,8 @@ data class Download(
     val status: DlStatus = DlStatus.QUEUED,
     val progress: Float = 0f,
     val detail: String = "",
+    /** Only this part of the video is downloaded. */
+    val clip: Clip? = null,
 )
 
 /** The paired PC. [sealedKey] is the device key encrypted with the Android Keystore. */

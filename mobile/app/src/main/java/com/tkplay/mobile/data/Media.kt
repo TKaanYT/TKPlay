@@ -49,7 +49,7 @@ object Media {
         return uri
     }
 
-    private fun clean(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim()
+    internal fun clean(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim()
     private fun subfolder(name: String) = clean(name).take(60).let { if (it.isEmpty()) "" else "/$it" }
 
     /** Saves a picture to Pictures/TKPlay, where the gallery shows it. The same picture isn't saved twice. */

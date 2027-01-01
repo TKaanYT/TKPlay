@@ -250,6 +250,14 @@ impl DownloadManager {
         if !req.url.starts_with("http://") && !req.url.starts_with("https://") {
             return Err(tx!("The download link must start with http:// or https://.", "İndirme bağlantısı http:// veya https:// ile başlamalı."));
         }
+        if let Some((from, to)) = req.clip {
+            if !(from >= 0.0 && to.is_finite() && to - from >= 0.1) {
+                return Err(tx!("The clip's end must be after its start.", "Klibin sonu başından sonra olmalı."));
+            }
+            if locate_ffmpeg(&app).is_none() {
+                return Err(tx!("FFmpeg is needed to cut a clip. Install it and try again.", "Klip kesmek için FFmpeg gerekli. Kurup tekrar deneyin."));
+            }
+        }
         let _yt_dlp = ensure_yt_dlp(&app).await.ok_or_else(|| {
             tx!("The yt-dlp engine wasn't found. Download it in Settings and try again.", "yt-dlp motoru bulunamadı. Lütfen Ayarlar'dan motoru indirip tekrar deneyin.")
         })?;
@@ -258,7 +266,7 @@ impl DownloadManager {
         let task_id = Uuid::new_v4().to_string();
         let task = DownloadTask {
             id: task_id.clone(),
-            url: req.url.clone(),
+            url: req.saved_url(),
             title: req.title.clone(),
             uploader: req.uploader.clone(),
             thumbnail: req.thumbnail.clone(),
@@ -494,9 +502,33 @@ impl DownloadManager {
             )
             .await
             {
-                Ok(path) => {
+                Ok(mut path) => {
+                    if let (Some(ff), true) = (ffmpeg.as_deref(), req.mode == "video") {
+                        let show = |percent: f64| {
+                            update_running_task(&self.tasks, &app, &task_id, move |t| {
+                                t.status = "merging".into();
+                                t.progress = percent;
+                                t.speed = "FFmpeg".into();
+                                t.eta = tx!("Converting · {}%", "Dönüştürülüyor · %{}", percent as u32);
+                            })
+                        };
+                        match convert_video(ff, &path, &req, cancel_rx.clone(), show).await {
+                            Ok(converted) => path = converted,
+                            Err(_) if *cancel_rx.borrow() => return,
+                            Err(err) => {
+                                update_running_task(&self.tasks, &app, &task_id, |t| {
+                                    t.status = "failed".into();
+                                    t.speed = "-".into();
+                                    t.eta = "-".into();
+                                    t.error_message = Some(err);
+                                })
+                                .await;
+                                return;
+                            }
+                        }
+                    }
                     final_file = Some(finalize_file_name(&path, &download_tag(&req), |p| {
-                        db.is_download_of(p, &req.url)
+                        db.is_download_of(p, &req.saved_url())
                     }));
                     break;
                 }
@@ -545,40 +577,7 @@ impl DownloadManager {
             });
         }
 
-        if let Some(mut path_str) = final_file {
-            let needs_aspect_transcode = req.mode == "video"
-                && req
-                    .aspect_ratio
-                    .as_deref()
-                    .map(|a| !a.is_empty() && a != "original")
-                    .unwrap_or(false);
-
-            if needs_aspect_transcode {
-                if let Some(ff) = ffmpeg.as_deref() {
-                    update_task_inner(&self.tasks, &app, &task_id, |t| {
-                        t.status = "merging".into();
-                        t.progress = 99.0;
-                        t.speed = "FFmpeg".into();
-                        t.eta = tx!("Changing the aspect ratio...", "En-Boy Oranı Dönüştürülüyor...");
-                    })
-                    .await;
-
-                    match transcode_aspect_ratio(ff, &path_str, &req).await {
-                        Ok(new_path) => path_str = new_path,
-                        Err(err) => {
-                            update_task_inner(&self.tasks, &app, &task_id, |t| {
-                                t.status = "failed".into();
-                                t.speed = "-".into();
-                                t.eta = "-".into();
-                                t.error_message = Some(err);
-                            })
-                            .await;
-                            return;
-                        }
-                    }
-                }
-            }
-
+        if let Some(path_str) = final_file {
             if req.download_subtitles {
                 crate::lyrics::ensure_downloaded_sidecar_lyrics(
                     &path_str,
@@ -602,7 +601,7 @@ impl DownloadManager {
                 id: Uuid::new_v4().to_string(),
                 title: req.title.clone(),
                 uploader: req.uploader.clone(),
-                source_url: req.url.clone(),
+                source_url: req.saved_url(),
                 thumbnail: req.thumbnail.clone(),
                 file_path: path_str.clone(),
                 media_type: if req.mode == "audio" {
@@ -653,10 +652,92 @@ impl DownloadManager {
 /// video of the same link, downloading together, don't touch each other's files.
 fn download_tag(req: &DownloadRequest) -> String {
     let key = format!(
-        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
-        req.url, req.mode, req.format_id, req.max_height, req.container, req.audio_format, req.audio_bitrate
+        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        req.saved_url(), req.mode, req.format_id, req.max_height, req.container, req.audio_format, req.audio_bitrate, req.video_codec, req.sound_codec
     );
     format!(".tk{:08x}", crc32fast::hash(key.as_bytes()))
+}
+
+/// The times in a clip's file name. Windows doesn't allow ":" there.
+fn clip_name(req: &DownloadRequest) -> String {
+    let time = |t: f64| {
+        let tenths = (t * 10.0).round() as u64;
+        let (m, s, rest) = (tenths / 600, tenths / 10 % 60, tenths % 10);
+        if rest == 0 { format!("{m}m{s:02}s") } else { format!("{m}m{s:02}.{rest}s") }
+    };
+    req.clip.map(|(from, to)| format!(" ({}-{})", time(from), time(to))).unwrap_or_default()
+}
+
+/// yt-dlp lets ffmpeg read only the chosen part. It is encoded again, because a cut without that can only start at a keyframe.
+fn append_clip_args(args: &mut Vec<String>, req: &DownloadRequest) {
+    let Some((from, to)) = req.clip else { return };
+    let encode = if req.mode == "audio" {
+        // A step on the way to the chosen format, so it keeps more than the source has.
+        "-b:a 256k".to_string()
+    } else {
+        let (video, sound) = wanted_codecs(req);
+        format!("{} {}", video_encoder(video.unwrap_or("h264")), sound_encoder(sound.unwrap_or("aac")))
+    };
+    args.extend([
+        "--download-sections".into(),
+        format!("*{from:.1}-{to:.1}"),
+        "--force-keyframes-at-cuts".into(),
+        "--no-embed-chapters".into(),
+        "--downloader-args".into(),
+        format!("ffmpeg_o:-progress pipe:2 -nostats -loglevel error {encode}"),
+    ]);
+}
+
+/// The format to take from the site, as close to the chosen type and codecs as it has.
+fn append_video_args(args: &mut Vec<String>, req: &DownloadRequest) {
+    let container = req.container.as_deref().unwrap_or("mp4");
+    let format_selector = if let Some(h) = req.max_height {
+        let first = if container == "mp4" && req.video_codec.is_none() && req.sound_codec.is_none() {
+            format!("bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/")
+        } else {
+            String::new()
+        };
+        format!("{first}bestvideo[height<={h}]+bestaudio/best[height<={h}]/best")
+    } else if let Some(fid) = &req.format_id {
+        if fid.contains('+') || fid.contains('/') {
+            fid.clone()
+        } else {
+            format!("{fid}+bestaudio/best")
+        }
+    } else {
+        "bestvideo+bestaudio/best".into()
+    };
+    // The chosen codec is taken from the site when it has it at this quality; otherwise convert_video makes it.
+    let (video, sound) = wanted_codecs(req);
+    let mut sort = vec!["lang".to_string(), "res".into(), "fps".into()];
+    if let Some(v) = video {
+        if matches!(v, "h264" | "h265") {
+            sort.push("hdr:sdr".into());
+        }
+        sort.push(format!("vcodec:{}", if v == "av1" { "av01" } else { v }));
+    }
+    sort.extend(sound.map(|a| format!("acodec:{a}")));
+    if video.is_some() || sound.is_some() {
+        args.push("-S".into());
+        args.push(sort.join(","));
+    }
+
+    args.push("-f".into());
+    args.push(format_selector);
+    args.push("--merge-output-format".into());
+    // MKV holds every codec; convert_video makes the chosen file type from it.
+    args.push(if container == "mkv" { container.to_string() } else { format!("{container}/mkv") });
+}
+
+/// Stops yt-dlp and what it started. Killing only the first process leaves the real one and ffmpeg running.
+async fn stop_process(child: &mut tokio::process::Child) {
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let mut cmd = Command::new("taskkill");
+        configure_command(&mut cmd);
+        let _ = cmd.args(["/F", "/T", "/PID", &pid.to_string()]).output().await;
+    }
+    let _ = child.kill().await;
 }
 
 /// Removes the tag from the finished file (and the subtitles next to it). Keeps another song with the same name and
@@ -873,7 +954,7 @@ async fn run_single_attempt(
         "-P".into(),
         output_dir.to_string(),
         "-o".into(),
-        format!("%(title).140s{}.%(ext)s", download_tag(req)),
+        format!("%(title).140s{}{}.%(ext)s", clip_name(req), download_tag(req)),
         "--print-to-file".into(),
         "after_move:%(filepath)s".into(),
         path_out_str,
@@ -923,6 +1004,11 @@ async fn run_single_attempt(
 
         args.push("-f".into());
         args.push("bestaudio/best".into());
+        if audio_fmt == "m4a" {
+            // The site's own AAC is kept as it is; Opus would have to be compressed a second time.
+            args.push("-S".into());
+            args.push("lang,acodec:aac".into());
+        }
         args.push("-x".into());
         args.push("--audio-format".into());
         args.push(audio_fmt.clone());
@@ -947,28 +1033,7 @@ async fn run_single_attempt(
         audio_fmt
     } else {
         let container = req.container.clone().unwrap_or_else(|| "mp4".to_string());
-        let format_selector = if let Some(h) = req.max_height {
-            if container == "mp4" {
-                format!(
-                    "bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={h}]+bestaudio/best[height<={h}]/best"
-                )
-            } else {
-                format!("bestvideo[height<={h}]+bestaudio/best[height<={h}]/best")
-            }
-        } else if let Some(fid) = &req.format_id {
-            if fid.contains('+') || fid.contains('/') {
-                fid.clone()
-            } else {
-                format!("{fid}+bestaudio/best")
-            }
-        } else {
-            "bestvideo+bestaudio/best".into()
-        };
-
-        args.push("-f".into());
-        args.push(format_selector);
-        args.push("--merge-output-format".into());
-        args.push(container.clone());
+        append_video_args(&mut args, req);
 
         if req.download_subtitles {
             args.push("--write-subs".into());
@@ -985,6 +1050,7 @@ async fn run_single_attempt(
     if req.embed_metadata {
         args.push("--embed-metadata".into());
     }
+    append_clip_args(&mut args, req);
 
     push_target(&mut args, &req.url);
 
@@ -1011,12 +1077,27 @@ async fn run_single_attempt(
     let tasks_err = tasks.clone();
     let app_err = app.clone();
     let task_id_err = task_id.to_string();
+    let clip_length = req.clip.map(|(from, to)| to - from);
     let stderr_handle = tokio::spawn(async move {
         let mut reader = BufReader::new(stderr);
         let mut line_buf = Vec::with_capacity(512);
         let mut err_buf = String::new();
         while let Ok(Some(line)) = read_lossy_line(&mut reader, &mut line_buf).await {
             let trimmed = line.trim();
+            if let (Some(length), Some((key, value))) = (clip_length, trimmed.split_once('=')) {
+                if key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') {
+                    if let ("out_time_us", Ok(us)) = (key, value.trim().parse::<f64>()) {
+                        update_running_task(&tasks_err, &app_err, &task_id_err, |t| {
+                            t.status = "downloading".into();
+                            t.progress = (us / 1e4 / length).clamp(0.0, 98.5);
+                            t.speed = "FFmpeg".into();
+                            t.eta = pick("Cutting the clip", "Klip kesiliyor").into();
+                        })
+                        .await;
+                    }
+                    continue;
+                }
+            }
             if handle_progress_line(&tasks_err, &app_err, &task_id_err, trimmed).await {
                 continue;
             }
@@ -1033,7 +1114,7 @@ async fn run_single_attempt(
         tokio::select! {
             _ = cancel_rx.changed() => {
                 if *cancel_rx.borrow() {
-                    let _ = child.kill().await;
+                    stop_process(&mut child).await;
                     return Err(tx!("The download was stopped.", "İndirme durduruldu."));
                 }
             }
@@ -1105,16 +1186,69 @@ fn find_tagged_file(output_dir: &str, tag: &str, ext: &str) -> Option<String> {
         .map(|e| e.path().to_string_lossy().to_string())
 }
 
-async fn transcode_aspect_ratio(
-    ffmpeg: &Path,
-    input_path: &str,
-    req: &DownloadRequest,
-) -> Result<String, String> {
-    let ratio = req.aspect_ratio.as_deref().unwrap_or("original");
+/// The codecs to look for: the chosen ones, otherwise what suits the file type (MKV takes whatever is best).
+fn wanted_codecs(req: &DownloadRequest) -> (Option<&str>, Option<&str>) {
+    let (video, sound) = match req.container.as_deref().unwrap_or("mp4") {
+        "mkv" => (None, None),
+        "webm" => (Some("vp9"), Some("opus")),
+        _ => (Some("h264"), Some("aac")),
+    };
+    (req.video_codec.as_deref().or(video), req.sound_codec.as_deref().or(sound))
+}
+
+fn video_encoder(codec: &str) -> &'static str {
+    match codec {
+        "h265" => "-c:v libx265 -preset veryfast -crf 22 -x265-params log-level=error -pix_fmt yuv420p",
+        "vp9" => "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -row-mt 1 -b:v 0 -crf 30 -pix_fmt yuv420p",
+        "av1" => "-c:v libsvtav1 -preset 9 -crf 30 -pix_fmt yuv420p",
+        _ => "-c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p",
+    }
+}
+
+/// The graphics card's encoder for a codec, if this computer has one: several times faster for H.265, and the processor stays free.
+async fn hardware_encoder(ffmpeg: &Path, codec: &str) -> Option<&'static str> {
+    static FOUND: [tokio::sync::OnceCell<Option<&'static str>>; 2] = [const { tokio::sync::OnceCell::const_new() }; 2];
+    let (at, encoders) = match codec {
+        "h264" => (0, [
+            "-c:v h264_nvenc -preset p5 -rc vbr -cq 21 -b:v 0 -pix_fmt yuv420p",
+            "-c:v h264_amf -quality quality -rc cqp -qp_i 20 -qp_p 22 -pix_fmt yuv420p",
+            "-c:v h264_qsv -global_quality 21 -pix_fmt nv12",
+        ]),
+        "h265" => (1, [
+            "-c:v hevc_nvenc -preset p5 -rc vbr -cq 24 -b:v 0 -pix_fmt yuv420p",
+            "-c:v hevc_amf -quality quality -rc cqp -qp_i 22 -qp_p 24 -pix_fmt yuv420p",
+            "-c:v hevc_qsv -global_quality 23 -pix_fmt nv12",
+        ]),
+        _ => return None,
+    };
+    *FOUND[at]
+        .get_or_init(|| async {
+            for encoder in encoders {
+                let mut cmd = Command::new(ffmpeg);
+                configure_command(&mut cmd);
+                cmd.args("-v error -f lavfi -i testsrc2=s=640x360 -frames:v 5".split(' ')).args(encoder.split(' ')).args(["-f", "null", "-"]);
+                if cmd.output().await.is_ok_and(|o| o.status.success()) {
+                    return Some(encoder);
+                }
+            }
+            None
+        })
+        .await
+}
+
+fn sound_encoder(codec: &str) -> &'static str {
+    match codec {
+        "opus" => "-c:a libopus -b:a 160k",
+        "mp3" => "-c:a libmp3lame -b:a 256k -ac 2",
+        _ => "-c:a aac -b:a 192k",
+    }
+}
+
+/// The filter for a changed aspect ratio.
+fn aspect_filter(req: &DownloadRequest) -> Option<String> {
     let base_h = req.max_height.unwrap_or(1080).clamp(240, 2160);
     let even = |n: u32| -> u32 { (n / 2) * 2 };
-
-    let (target_w, target_h) = match ratio {
+    let (target_w, target_h) = match req.aspect_ratio.as_deref()? {
         "16:9" => (even((base_h * 16) / 9), even(base_h)),
         "9:16" => {
             if base_h >= 1080 {
@@ -1133,11 +1267,9 @@ async fn transcode_aspect_ratio(
             let ch = req.custom_height.unwrap_or(720).clamp(128, 3840);
             (even(cw), even(ch))
         }
-        _ => return Ok(input_path.to_string()),
+        _ => return None,
     };
-
-    let fit = req.fit_mode.as_deref().unwrap_or("crop");
-    let vf = match fit {
+    Some(match req.fit_mode.as_deref().unwrap_or("crop") {
         "pad" => format!(
             "scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
         ),
@@ -1145,95 +1277,161 @@ async fn transcode_aspect_ratio(
         _ => format!(
             "scale={target_w}:{target_h}:force_original_aspect_ratio=increase,crop={target_w}:{target_h},setsar=1"
         ),
+    })
+}
+
+/// What has to be encoded again so the file has the chosen codecs, from ffmpeg's description of it. None: kept as it is.
+fn codecs_to_make(info: &str, req: &DownloadRequest) -> (Option<String>, Option<String>) {
+    static STREAM: OnceLock<Regex> = OnceLock::new();
+    let re = STREAM.get_or_init(|| Regex::new(r"Stream #.*?: (Video|Audio): (\w+)").unwrap());
+    let has = |kind: &str| {
+        re.captures_iter(info).find(|c| &c[1] == kind).map(|c| match &c[2] {
+            "hevc" => "h265".to_string(),
+            other => other.to_string(),
+        })
     };
+    let webm = req.container.as_deref() == Some("webm");
+    let make = |has: Option<String>, chosen: Option<&str>, webm_holds: &[&str], webm_makes: &str| {
+        let has = has?;
+        match chosen {
+            Some(codec) => (codec != has).then(|| codec.to_string()),
+            None => (webm && !webm_holds.contains(&has.as_str())).then(|| webm_makes.to_string()),
+        }
+    };
+    (
+        make(has("Video"), req.video_codec.as_deref(), &["vp8", "vp9", "av1"], "vp9"),
+        make(has("Audio"), req.sound_codec.as_deref(), &["opus", "vorbis"], "opus"),
+    )
+}
 
-    let in_p = PathBuf::from(input_path);
-    let ext = in_p.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
-    let tmp_out = in_p.with_file_name(format!(
-        "{}.tkplay_ar.{ext}",
-        in_p.file_stem().and_then(|s| s.to_str()).unwrap_or("video")
-    ));
+/// The same, with the picture encoded also when its aspect ratio changes.
+fn video_to_make(info: &str, req: &DownloadRequest) -> (Option<String>, Option<String>) {
+    let (video, sound) = codecs_to_make(info, req);
+    let reshaped = aspect_filter(req).map(|_| wanted_codecs(req).0.unwrap_or("h264").to_string());
+    (video.or(reshaped), sound)
+}
 
-    let mut args = vec![
-        "-y".to_string(),
-        "-i".to_string(),
-        input_path.to_string(),
-        "-vf".to_string(),
-        vf.clone(),
-        "-c:v".to_string(),
-        "libx264".to_string(),
-        "-preset".to_string(),
-        "veryfast".to_string(),
-        "-crf".to_string(),
-        "20".to_string(),
-        "-pix_fmt".to_string(),
-        "yuv420p".to_string(),
-        "-c:a".to_string(),
-        "copy".to_string(),
-    ];
-    if ext.eq_ignore_ascii_case("mp4") {
-        args.push("-movflags".to_string());
-        args.push("+faststart".to_string());
+/// The ffmpeg arguments that turn the downloaded file into the chosen type, codecs and aspect ratio. None: nothing to do.
+///
+/// `hardware`: an encoder to use instead of the processor's.
+fn convert_args(info: &str, input: &Path, output: &Path, req: &DownloadRequest, hardware: Option<&str>) -> Option<Vec<String>> {
+    let (video, sound) = video_to_make(info, req);
+    let filter = aspect_filter(req);
+    let container = req.container.as_deref().unwrap_or("mp4");
+    let same_type = input.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(container));
+    if video.is_none() && sound.is_none() && same_type {
+        return None;
     }
-    args.push(tmp_out.to_string_lossy().to_string());
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-i"].map(String::from).into();
+    args.push(input.to_string_lossy().into());
+    args.extend(["-map", "0:v:0", "-map", "0:a?"].map(String::from));
+    if let Some(vf) = filter {
+        args.extend(["-vf".into(), vf]);
+    }
+    args.extend(video.as_deref().map_or("-c:v copy", |v| hardware.unwrap_or(video_encoder(v))).split(' ').map(String::from));
+    args.extend(sound.as_deref().map_or("-c:a copy", sound_encoder).split(' ').map(String::from));
+    if container == "mp4" {
+        // Apple's players and many editors open H.265 only with this tag.
+        if req.video_codec.as_deref() == Some("h265") {
+            args.extend(["-tag:v", "hvc1"].map(String::from));
+        }
+        args.extend(["-movflags", "+faststart"].map(String::from));
+    }
+    args.push(output.to_string_lossy().into());
+    Some(args)
+}
 
+/// Gives the downloaded video the chosen file type, codecs and aspect ratio in one pass, if it doesn't have them yet.
+async fn convert_video<F: Future<Output = ()>>(
+    ffmpeg: &Path,
+    input_path: &str,
+    req: &DownloadRequest,
+    mut cancel_rx: watch::Receiver<bool>,
+    show: impl Fn(f64) -> F,
+) -> Result<String, String> {
+    let failed = |e: String| tx!("Converting the video failed: {e}", "Video dönüştürülemedi: {e}");
+    let input = PathBuf::from(input_path);
+    let container = req.container.as_deref().unwrap_or("mp4");
+    let target = input.with_extension(container);
+    let tmp = input.with_extension(format!("tkplay_tmp.{container}"));
+
+    // Without an output ffmpeg only describes the file.
     let mut cmd = Command::new(ffmpeg);
     configure_command(&mut cmd);
-    let output = cmd
-        .args(&args)
-        .output()
-        .await
-        .map_err(|e| tx!("Couldn't start changing the aspect ratio: {e}", "En-boy oranı dönüştürme başlatılamadı: {e}"))?;
-
-    if !output.status.success() {
-        let mut fallback_args = vec![
-            "-y".to_string(),
-            "-i".to_string(),
-            input_path.to_string(),
-            "-vf".to_string(),
-            vf,
-            "-c:v".to_string(),
-            "libx264".to_string(),
-            "-preset".to_string(),
-            "veryfast".to_string(),
-            "-crf".to_string(),
-            "20".to_string(),
-            "-pix_fmt".to_string(),
-            "yuv420p".to_string(),
-            "-c:a".to_string(),
-            "aac".to_string(),
-            "-b:a".to_string(),
-            "192k".to_string(),
-            tmp_out.to_string_lossy().to_string(),
-        ];
-        if ext.eq_ignore_ascii_case("mp4") {
-            let last = fallback_args.pop().unwrap();
-            fallback_args.push("-movflags".to_string());
-            fallback_args.push("+faststart".to_string());
-            fallback_args.push(last);
-        }
-        let mut cmd2 = Command::new(ffmpeg);
-        configure_command(&mut cmd2);
-        let out2 = cmd2
-            .args(&fallback_args)
-            .output()
-            .await
-            .map_err(|e| tx!("Error while changing the aspect ratio: {e}", "En-boy oranı dönüştürme hatası: {e}"))?;
-        if !out2.status.success() {
-            let _ = tokio::fs::remove_file(&tmp_out).await;
-            let err_s = String::from_utf8_lossy(&out2.stderr);
-            return Err(tx!(
-                "Changing the aspect ratio failed: {}", "En-boy oranı dönüştürme başarısız: {}",
-                err_s.lines().last().unwrap_or("")
-            ));
+    let info = cmd.args(["-hide_banner", "-i", input_path]).output().await.map_err(|e| failed(e.to_string()))?;
+    let info = String::from_utf8_lossy(&info.stderr).to_string();
+    let Some(mut args) = convert_args(&info, &input, &tmp, req, None) else {
+        return Ok(input_path.to_string());
+    };
+    let mut by_processor = None;
+    if let Some(codec) = video_to_make(&info, req).0 {
+        if let Some(hardware) = hardware_encoder(ffmpeg, &codec).await {
+            by_processor = convert_args(&info, &input, &tmp, req, Some(hardware)).map(|faster| std::mem::replace(&mut args, faster));
         }
     }
+    let only_repacking = args.windows(2).any(|a| a == ["-c:v", "copy"]) && args.windows(2).any(|a| a == ["-c:a", "copy"]);
+    static LENGTH: OnceLock<Regex> = OnceLock::new();
+    let length = LENGTH
+        .get_or_init(|| Regex::new(r"Duration: (\d+):(\d+):([\d.]+)").unwrap())
+        .captures(&info)
+        .map(|c| c[1].parse().unwrap_or(0.0) * 3600.0 + c[2].parse().unwrap_or(0.0) * 60.0 + c[3].parse().unwrap_or(0.0))
+        .filter(|s: &f64| *s > 0.0);
+    show(0.0).await;
 
-    tokio::fs::rename(&tmp_out, &in_p)
-        .await
-        .map_err(|e| tx!("Couldn't save the converted video: {e}", "Dönüştürülen video kaydedilemedi: {e}"))?;
-
-    Ok(in_p.to_string_lossy().to_string())
+    let (done, errors) = loop {
+        let mut cmd = Command::new(ffmpeg);
+        configure_command(&mut cmd);
+        // No window, and below normal priority: a game or a video stays smooth meanwhile.
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000 | 0x0000_4000);
+        let mut child = cmd.args(&args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| failed(e.to_string()))?;
+        let mut errors = child.stderr.take().unwrap();
+        let errors = tokio::spawn(async move {
+            let mut raw = Vec::new();
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut errors, &mut raw).await;
+            String::from_utf8_lossy(&raw).to_string()
+        });
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        loop {
+            tokio::select! {
+                _ = cancel_rx.changed() => {
+                    stop_process(&mut child).await;
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Err(tx!("The download was stopped.", "İndirme durduruldu."));
+                }
+                line = lines.next_line() => {
+                    let Ok(Some(line)) = line else { break };
+                    if let (Some(length), Some(Ok(us))) = (length, line.strip_prefix("out_time_us=").map(|v| v.trim().parse::<f64>())) {
+                        show((us / 1e4 / length).clamp(0.0, 99.0)).await;
+                    }
+                }
+            }
+        }
+        let done = child.wait().await.map_err(|e| failed(e.to_string()))?;
+        let errors = errors.await.unwrap_or_default();
+        // The graphics card may refuse this video (too large, or busy): the processor always can.
+        match by_processor.take() {
+            Some(slower) if !done.success() => args = slower,
+            _ => break (done, errors),
+        }
+    };
+    if !done.success() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        if only_repacking {
+            // This file type can't hold what the site gave: the video stays in its own type.
+            return Ok(input_path.to_string());
+        }
+        return Err(if errors.contains("Unknown encoder") {
+            tx!("Your FFmpeg can't make this codec. Choose another codec or install the full FFmpeg.", "FFmpeg sürümünüz bu kodeki oluşturamıyor. Başka bir kodek seçin ya da FFmpeg'in tam sürümünü kurun.")
+        } else {
+            failed(errors.lines().last().unwrap_or("").to_string())
+        });
+    }
+    if target != input {
+        let _ = tokio::fs::remove_file(&input).await;
+    }
+    tokio::fs::rename(&tmp, &target).await.map_err(|e| failed(e.to_string()))?;
+    Ok(target.to_string_lossy().to_string())
 }
 
 async fn handle_progress_line(
@@ -1325,6 +1523,162 @@ async fn handle_progress_line(
 mod tests {
     use super::*;
 
+    /// Uses the internet: every kind of clip comes out with the chosen length and codecs.
+    #[tokio::test]
+    #[ignore]
+    async fn live_clips() {
+        let dir = std::env::temp_dir().join(format!("tkplay-clips-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let yt_dlp = Path::new(&std::env::var("LOCALAPPDATA").unwrap()).join("com.tkplay.app/bin/yt-dlp.exe");
+        let run = |mode: &'static str, container: &'static str, want: &'static str| {
+            let (dir, yt_dlp) = (dir.clone(), yt_dlp.clone());
+            async move {
+                let req: DownloadRequest = serde_json::from_value(serde_json::json!({
+                    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "title": "", "uploader": "", "mode": mode, "qualityLabel": "",
+                    "container": container, "embedThumbnail": false, "embedMetadata": true, "clip": [60.2, 66.5]
+                }))
+                .unwrap();
+                let mut args: Vec<String> = ["--no-playlist", "--embed-metadata", "-P", dir.to_str().unwrap(), "-o"].map(String::from).into();
+                args.push(format!("{container}{}.%(ext)s", clip_name(&req)));
+                if mode == "audio" {
+                    args.extend(["-f", "bestaudio/best", "-x", "--audio-format", container].map(String::from));
+                } else {
+                    args.extend(["-f", "bestvideo[height<=360]+bestaudio/best", "--merge-output-format", container].map(String::from));
+                }
+                append_clip_args(&mut args, &req);
+                push_target(&mut args, &req.url);
+                let out = Command::new(yt_dlp).args(&args).output().await.unwrap();
+                let log = String::from_utf8_lossy(&out.stderr).to_string();
+                assert!(out.status.success() && log.contains("out_time_us="), "{container}: {log}");
+                let file = dir.join(format!("{container} (1m00.2s-1m06.5s).{container}"));
+                let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration:stream=codec_name", "-of", "csv=p=0"]).arg(&file).output().await.unwrap();
+                let info = String::from_utf8_lossy(&probe.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+                println!("{container}: {info}");
+                let length: f64 = info.split(' ').last().unwrap().parse().unwrap();
+                assert!(info.starts_with(want) && (length - 6.3).abs() < 0.15, "{info}");
+            }
+        };
+        tokio::join!(run("video", "mp4", "h264 aac"), run("video", "webm", "vp9 opus"), run("audio", "mp3", "mp3"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Uses the internet: every codec comes out as chosen, whether the site has it or it has to be made.
+    #[tokio::test]
+    #[ignore]
+    async fn live_codecs() {
+        let dir = std::env::temp_dir().join(format!("tkplay-codecs-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let yt_dlp = Path::new(&std::env::var("LOCALAPPDATA").unwrap()).join("com.tkplay.app/bin/yt-dlp.exe");
+        let run = |container: &'static str, video: Option<&'static str>, sound: Option<&'static str>, ratio: &'static str, makes: bool, want: &'static str| {
+            let (dir, yt_dlp) = (dir.clone(), yt_dlp.clone());
+            async move {
+                let req: DownloadRequest = serde_json::from_value(serde_json::json!({
+                    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw", "title": "", "uploader": "", "mode": "video", "qualityLabel": "", "maxHeight": 360,
+                    "container": container, "embedThumbnail": false, "embedMetadata": true, "aspectRatio": ratio, "videoCodec": video, "soundCodec": sound
+                }))
+                .unwrap();
+                let name = format!("{container}-{}-{}-{}", video.unwrap_or("auto"), sound.unwrap_or("auto"), ratio.replace(':', "x"));
+                let mut args: Vec<String> = ["--no-playlist", "--embed-metadata", "-P", dir.to_str().unwrap(), "-o"].map(String::from).into();
+                args.push(format!("{name}.%(ext)s"));
+                append_video_args(&mut args, &req);
+                push_target(&mut args, &req.url);
+                let out = Command::new(yt_dlp).args(&args).output().await.unwrap();
+                assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+                let file = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.file_stem().unwrap().to_str() == Some(name.as_str())).unwrap();
+                let before = Command::new("ffmpeg").arg("-i").arg(&file).output().await.unwrap();
+                let encoded = video_to_make(&String::from_utf8_lossy(&before.stderr), &req).0.is_some();
+                let (_keep, cancel) = watch::channel(false);
+                let last = std::sync::Mutex::new(-1.0);
+                let done = convert_video(Path::new("ffmpeg"), file.to_str().unwrap(), &req, cancel, |p| {
+                    *last.lock().unwrap() = p;
+                    std::future::ready(())
+                })
+                .await
+                .unwrap();
+                let done = PathBuf::from(done);
+                assert!(!encoded || *last.lock().unwrap() > 50.0, "{name}: no progress");
+                let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration:stream=codec_name", "-of", "csv=p=0"]).arg(&done).output().await.unwrap();
+                let got = String::from_utf8_lossy(&probe.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+                println!("{name}: {got}, video encoded: {encoded}");
+                let length: f64 = got.split(' ').last().unwrap().parse().unwrap();
+                assert!(got.starts_with(want) && (length - 19.0).abs() < 0.6, "{name}: {got}");
+                assert_eq!(encoded, makes, "{name}");
+                assert_eq!(done.extension().unwrap(), container);
+            }
+        };
+        tokio::join!(
+            run("mp4", None, None, "original", false, "h264 aac"),
+            run("mp4", Some("h264"), Some("mp3"), "original", false, "h264 mp3"),
+            run("mp4", Some("h265"), Some("aac"), "original", true, "hevc aac"),
+            run("mp4", Some("vp9"), Some("opus"), "original", false, "vp9 opus"),
+            run("webm", None, None, "1:1", true, "vp9 opus"),
+        );
+        tokio::join!(
+            run("mkv", Some("vp9"), Some("aac"), "original", false, "vp9 aac"),
+            run("mp4", Some("av1"), None, "4:3", true, "av1 aac"),
+            run("webm", Some("av1"), None, "original", false, "av1 opus"),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Uses ffmpeg: a conversion stopped halfway ends at once and leaves the downloaded file as it was; then it can be done again.
+    #[tokio::test]
+    #[ignore]
+    async fn live_stop_converting() {
+        let dir = std::env::temp_dir().join(format!("tkplay-stop-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.tk1.mkv");
+        let made = Command::new("ffmpeg").args("-v error -f lavfi -i testsrc2=s=1920x1080:r=30:d=12 -f lavfi -i sine=d=12 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -row-mt 1 -b:v 2M -c:a libopus".split(' ')).arg(&file).output().await.unwrap();
+        assert!(made.status.success());
+        let size = std::fs::metadata(&file).unwrap().len();
+        for codec in ["h264", "h265"] {
+            println!("{codec}: {:?}", hardware_encoder(Path::new("ffmpeg"), codec).await);
+        }
+        let req: DownloadRequest = serde_json::from_value(serde_json::json!({
+            "url": "", "title": "", "uploader": "", "mode": "video", "qualityLabel": "", "container": "mp4", "videoCodec": "h265", "soundCodec": "aac", "embedThumbnail": false, "embedMetadata": false
+        }))
+        .unwrap();
+        let (stop, cancel) = watch::channel(false);
+        let result = convert_video(Path::new("ffmpeg"), file.to_str().unwrap(), &req, cancel, |p| {
+            if p > 5.0 {
+                let _ = stop.send(true);
+            }
+            std::future::ready(())
+        })
+        .await;
+        assert!(result.is_err());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!((left, std::fs::metadata(&file).unwrap().len()), (vec!["a.tk1.mkv".into()], size));
+        let (_keep, cancel) = watch::channel(false);
+        let started = std::time::Instant::now();
+        let done = convert_video(Path::new("ffmpeg"), file.to_str().unwrap(), &req, cancel, |_| std::future::ready(())).await.unwrap();
+        println!("12 s of 1080p to H.265 in {:.1} s", started.elapsed().as_secs_f32());
+        assert!(done.ends_with("a.tk1.mp4") && !file.exists() && std::fs::read_dir(&dir).unwrap().count() == 1, "{done}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_what_differs_is_encoded() {
+        let info = "Duration: 00:00:19.00\n  Stream #0:0[0x1](und): Video: vp9 (Profile 0) (vp09), yuv420p\n  Stream #0:1(eng): Audio: aac (LC), 44100 Hz";
+        let args = |file: &str, rest: serde_json::Value| {
+            let mut all = serde_json::json!({ "url": "", "title": "", "uploader": "", "mode": "video", "qualityLabel": "", "embedThumbnail": false, "embedMetadata": false });
+            all.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+            convert_args(info, Path::new(file), Path::new("out"), &serde_json::from_value(all).unwrap(), None).map(|a| a.join(" "))
+        };
+        // Nothing chosen, or already as chosen: the file isn't touched.
+        assert_eq!(args("a.mp4", serde_json::json!({ "container": "mp4" })), None);
+        assert_eq!(args("a.mkv", serde_json::json!({ "container": "mkv", "videoCodec": "vp9", "soundCodec": "aac" })), None);
+        let h264 = args("a.mp4", serde_json::json!({ "container": "mp4", "videoCodec": "h264" })).unwrap();
+        assert!(h264.contains("libx264") && h264.contains("-c:a copy"), "{h264}");
+        let sound = args("a.mp4", serde_json::json!({ "container": "mp4", "soundCodec": "mp3" })).unwrap();
+        assert!(sound.contains("-c:v copy") && sound.contains("libmp3lame"), "{sound}");
+        // WEBM can't hold AAC; another file type alone needs no encoding.
+        let webm = args("a.mkv", serde_json::json!({ "container": "webm" })).unwrap();
+        assert!(webm.contains("-c:v copy") && webm.contains("libopus"), "{webm}");
+        let moved = args("a.mkv", serde_json::json!({ "container": "mp4" })).unwrap();
+        assert!(moved.contains("-c:v copy -c:a copy"), "{moved}");
+    }
+
     #[test]
     fn two_songs_with_the_same_name_keep_separate_files_and_subtitles() {
         let dir = std::env::temp_dir().join(format!("tkplay-final-{}", Uuid::new_v4()));
@@ -1336,6 +1690,10 @@ mod tests {
             }))
             .unwrap()
         };
+        let clip = DownloadRequest { clip: Some((65.0, 72.54)), ..request("https://x/a", "audio") };
+        assert_eq!((clip.saved_url().as_str(), clip_name(&clip).as_str()), ("https://x/a#t=65.0,72.5", " (1m05s-1m12.5s)"));
+        assert_ne!(download_tag(&clip), download_tag(&request("https://x/a", "audio")));
+        assert!(crate::models::is_clip_url(&clip.saved_url()) && !crate::models::is_clip_url("https://x/a#t=65"));
         let (url_a, url_b) = ("https://x/a", "https://x/b");
         // Keeps the side files apart when the audio and video of the same link download together.
         assert_ne!(download_tag(&request(url_a, "audio")), download_tag(&request(url_a, "video")));

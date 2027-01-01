@@ -68,6 +68,8 @@ object Ffmpeg {
 
     private fun explain(log: String): String = when {
         "No space left" in log -> tx("The phone is out of space.", "Telefonda yer kalmadı.")
+        "403 Forbidden" in log || "access denied" in log -> tx("The site turned the request down for now. Try again in a few minutes.", "Site şu an isteği geri çevirdi. Birkaç dakika sonra tekrar dene.")
+        "Failed to resolve" in log || "Network is unreachable" in log || "Connection timed out" in log -> tx("No internet. Check your connection.", "İnternete ulaşılamadı. Bağlantını kontrol et.")
         "does not contain any stream" in log || "matches no streams" in log -> tx("This file has no sound.", "Bu dosyada ses yok.")
         "Invalid data found" in log || "could not find codec" in log -> tx("Couldn't read this file. It may be damaged or in an unsupported format.", "Bu dosya okunamadı. Bozuk ya da desteklenmeyen bir biçim olabilir.")
         else -> tx("Couldn't process the file: ", "Dosya işlenemedi: ") + (log.lines().lastOrNull { it.isNotBlank() }?.trim()?.take(160) ?: tx("unknown error", "bilinmeyen hata"))

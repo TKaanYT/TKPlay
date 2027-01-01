@@ -8,7 +8,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import com.tkplay.mobile.data.Aspect
+import com.tkplay.mobile.data.Clip
 import com.tkplay.mobile.data.DlOptions
+import com.tkplay.mobile.data.wholeLink
 import com.tkplay.mobile.data.DlStatus
 import com.tkplay.mobile.data.Download
 import com.tkplay.mobile.data.Fit
@@ -45,13 +47,13 @@ object Downloads {
         return tracks.filter { it.webUrl != null }.distinctBy { it.key }.filter { it.key !in queued && shelf.find(it, kind) == null }
     }
 
-    fun add(tracks: List<Track>, kind: Kind, options: DlOptions = Store.now.settings.download) {
+    fun add(tracks: List<Track>, kind: Kind, options: DlOptions = Store.now.settings.download, clip: Clip? = null) {
         val fresh = missing(tracks, kind)
         if (fresh.isEmpty()) {
             messages.tryEmit(if (tracks.size > 1) tx("Everything is already downloaded or in the queue", "Hepsi zaten indirilmiş ya da sırada") else tx("Already downloaded or in the queue", "Zaten indirilmiş ya da sırada"))
             return
         }
-        Store.update { d -> d.copy(downloads = d.downloads + fresh.map { Download(UUID.randomUUID().toString(), it, kind, options) }) }
+        Store.update { d -> d.copy(downloads = d.downloads + fresh.map { Download(UUID.randomUUID().toString(), it, kind, options, clip = clip) }) }
         val skipped = tracks.size - fresh.size
         messages.tryEmit(
             when {
@@ -166,6 +168,7 @@ object Downloads {
     }
 
     private suspend fun fetch(asked: Download) {
+        asked.clip?.let { return fetchClip(asked, it) }
         // A Spotify-like link: the sound comes from the song's YouTube version.
         val song = onYouTube(asked)
         val d = if (song == null) asked else asked.copy(track = asked.track.copy(title = song.title, artist = song.artist, seconds = song.seconds))
@@ -186,17 +189,27 @@ object Downloads {
         var file = dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("mp3", "m4a", "opus", "flac", "wav", "mp4", "mkv", "webm") }
             ?.maxByOrNull { it.length() } ?: error(tx("The downloaded file wasn't found.", "İnen dosya bulunamadı."))
         val seconds = d.track.seconds.takeIf { it > 0 } ?: lengthOf(file)
-        if (d.kind == Kind.VIDEO && d.options.aspect != Aspect.ORIGINAL) {
-            live(d.id) { it.copy(progress = 0f, detail = tx("Changing the aspect ratio", "Görüntü oranı ayarlanıyor")) }
-            file = reshape(file, d.options) { at -> if (seconds > 0) live(d.id) { it.copy(progress = (at / seconds).toFloat().coerceIn(0f, 1f), detail = tx("Changing the aspect ratio", "Görüntü oranı ayarlanıyor")) } }
+        if (d.kind == Kind.VIDEO) file = convert(file, d.options) { at ->
+            live(d.id) { it.copy(progress = if (seconds > 0) (at / seconds).toFloat().coerceIn(0f, 1f) else 0f, detail = tx("Converting the video", "Video dönüştürülüyor")) }
         }
+        save(d, file, seconds, dir)
+    }
+
+    private suspend fun fetchClip(d: Download, clip: Clip) {
+        val dir = folder(d.id).apply { mkdirs() }
+        val doing = tx("Cutting the clip", "Klip kesiliyor")
+        val file = Clips.make(d, clip, wholeLink(d.track.webUrl!!), dir) { at -> live(d.id) { it.copy(progress = (at / clip.length).toFloat().coerceIn(0f, 1f), detail = doing) } }
+        save(d, file, d.track.seconds, dir)
+    }
+
+    private suspend fun save(d: Download, file: File, seconds: Long, dir: File) {
         live(d.id) { it.copy(status = DlStatus.SAVING, progress = 1f, detail = tx("Saving", "Kaydediliyor")) }
         val uri = Media.publish(app, file, d.kind, d.track.title, d.track.artist, d.options.folder).toString()
-        if (d.kind == Kind.AUDIO && d.options.subtitles) saveWords(d.track.copy(seconds = seconds), dir, file.nameWithoutExtension)
+        if (d.kind == Kind.AUDIO && d.options.subtitles && d.clip == null) saveWords(d.track.copy(seconds = seconds), dir, file.nameWithoutExtension)
         Store.addToLibrary(
             d.track.copy(
                 id = uri, localUri = uri, thumb = null, kind = d.kind, addedAt = System.currentTimeMillis(), seconds = seconds, folder = d.options.folder,
-                label = file.extension.uppercase() + if (d.kind == Kind.VIDEO) " · ${d.options.videoHeight}p" else "",
+                label = file.extension.uppercase() + if (d.kind == Kind.VIDEO) " · ${d.options.videoHeight}p" + (chosen(d.options.videoCodec, d.options, "vp9", "av1")?.let { " · " + codecName(it) } ?: "") else "",
             )
         )
         Store.update { s -> s.copy(downloads = s.downloads.filterNot { it.id == d.id }) }
@@ -239,14 +252,62 @@ object Downloads {
         }
     }
 
-    private suspend fun reshape(input: File, o: DlOptions, onTime: (Double) -> Unit): File {
-        val out = File(input.parentFile, "oran/${input.nameWithoutExtension}.${input.extension}").apply { parentFile!!.mkdirs() }
-        val codec = if (input.extension == "webm") listOf("-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "32")
-        else listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "20")
-        Ffmpeg.run(
-            listOf("-i", input.path, "-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-vf", shape(o)) + codec +
-                listOf("-pix_fmt", "yuv420p", "-c:a", "copy", "-c:s", "copy", out.path), onTime,
-        )
+    /** The codecs to look for: the chosen ones, otherwise what suits the file type (MKV takes whatever is best). */
+    internal fun wanted(o: DlOptions): Pair<String?, String?> {
+        val (video, sound) = when (o.container) { "mkv" -> null to null; "webm" -> "vp9" to "opus"; else -> "h264" to "aac" }
+        return (chosen(o.videoCodec, o, "vp9", "av1") ?: video) to (chosen(o.soundCodec, o, "opus") ?: sound)
+    }
+
+    /** WEBM can't hold every codec: a choice it can't hold counts as "auto". */
+    internal fun chosen(codec: String, o: DlOptions, vararg webm: String) = codec.takeIf { it != "auto" && (o.container != "webm" || it in webm) }
+
+    fun codecName(codec: String) = when (codec) { "h264" -> "H.264"; "h265" -> "H.265"; "opus" -> "Opus"; else -> codec.uppercase() }
+
+    internal fun encoder(codec: String) = when (codec) {
+        "h265" -> listOf("-c:v", "libx265", "-preset", "superfast", "-crf", "24", "-x265-params", "log-level=error")
+        "vp9" -> listOf("-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "32")
+        "av1" -> listOf("-c:v", "libsvtav1", "-preset", "11", "-crf", "32")
+        else -> listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "20")
+    } + listOf("-pix_fmt", "yuv420p")
+
+    internal fun sound(codec: String) = when (codec) {
+        "opus" -> listOf("-c:a", "libopus", "-b:a", "160k")
+        "mp3" -> listOf("-c:a", "libmp3lame", "-b:a", "256k", "-ac", "2")
+        else -> listOf("-c:a", "aac", "-b:a", "192k")
+    }
+
+    /** What FFmpeg has to do so the file gets the chosen type, codecs and ratio, from its description of the file; null: nothing. */
+    internal fun conversion(info: String, type: String, o: DlOptions): List<String>? {
+        fun has(kind: String) = Regex("Stream #.*?: $kind: (\\w+)").find(info)?.groupValues?.get(1)?.let { if (it == "hevc") "h265" else it }
+        fun make(has: String?, wish: String?, holds: List<String>, otherwise: String) =
+            if (has == null) null else if (wish != null) wish.takeIf { it != has } else otherwise.takeIf { o.container == "webm" && has !in holds }
+        var video = make(has("Video"), chosen(o.videoCodec, o, "vp9", "av1"), listOf("vp8", "vp9", "av1"), "vp9")
+        val sound = make(has("Audio"), chosen(o.soundCodec, o, "opus"), listOf("opus", "vorbis"), "opus")
+        val ratio = o.aspect != Aspect.ORIGINAL
+        if (ratio && video == null) video = wanted(o).first ?: "h264"
+        if (video == null && sound == null && type == o.container) return null
+        return buildList {
+            if (ratio) addAll(listOf("-vf", shape(o)))
+            addAll(video?.let(::encoder) ?: listOf("-c:v", "copy"))
+            addAll(sound?.let(::sound) ?: listOf("-c:a", "copy"))
+            addAll(listOf("-c:s", if (type == o.container) "copy" else when (o.container) { "mp4" -> "mov_text"; "webm" -> "webvtt"; else -> "srt" }))
+            // Many players and editors open H.265 only with this tag.
+            if (o.container == "mp4" && o.videoCodec == "h265") addAll(listOf("-tag:v", "hvc1"))
+            if (o.container == "mp4") addAll(listOf("-movflags", "+faststart"))
+        }
+    }
+
+    private suspend fun convert(input: File, o: DlOptions, onTime: (Double) -> Unit): File {
+        val work = conversion(Ffmpeg.run(listOf("-i", input.path, "-t", "0", "-f", "null", "-")), input.extension.lowercase(), o) ?: return input
+        onTime(0.0)
+        val out = File(input.parentFile, "yeni/${input.nameWithoutExtension}.${o.container}").apply { parentFile!!.mkdirs() }
+        try {
+            Ffmpeg.run(listOf("-i", input.path, "-map", "0:v:0", "-map", "0:a?", "-map", "0:s?") + work + out.path, onTime)
+        } catch (e: IllegalStateException) {
+            // This file type can't hold what the site gave: the video stays in its own type.
+            if (e !is CancellationException && "-c:v copy -c:a copy" in work.joinToString(" ")) return input
+            throw e
+        }
         input.delete()
         return out
     }
@@ -274,17 +335,25 @@ object Downloads {
             )
         } else {
             val h = o.videoHeight
-            addAll(
+            val any = "bv*[height<=$h]+ba/b[height<=$h]/b"
+            if (o.videoCodec == "auto" && o.soundCodec == "auto") addAll(
                 when (o.container) {
-                    "webm" -> listOf("-f", "bv*[height<=$h][ext=webm]+ba[ext=webm]/b[height<=$h][ext=webm]/bv*[height<=$h]+ba/b[height<=$h]/b", "--merge-output-format", "webm/mkv")
-                    "mkv" -> listOf("-f", "bv*[height<=$h]+ba/b[height<=$h]/b", "--merge-output-format", "mkv", "--remux-video", "mkv")
+                    "webm" -> listOf("-f", "bv*[height<=$h][ext=webm]+ba[ext=webm]/b[height<=$h][ext=webm]/$any")
+                    "mkv" -> listOf("-f", any)
                     else -> {
                         // There is no H.264 above 1080p; another codec is allowed at that quality.
                         val above = if (h > 1080) "bv*[height<=$h][height>1080]+ba[ext=m4a]/" else ""
-                        listOf("-f", "${above}bv*[height<=$h][vcodec^=avc]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/b", "--merge-output-format", "mp4")
+                        listOf("-f", "${above}bv*[height<=$h][vcodec^=avc]+ba[ext=m4a]/$any")
                     }
                 }
-            )
+            ) else {
+                // The chosen codec is taken from the site when it has it at this quality; otherwise it is made after the download.
+                val (video, sound) = wanted(o)
+                val sort = listOfNotNull("lang", "res", "fps", "hdr:sdr".takeIf { video == "h264" || video == "h265" }, video?.let { "vcodec:" + if (it == "av1") "av01" else it }, sound?.let { "acodec:$it" })
+                addAll(listOf("-f", any, "-S", sort.joinToString(",")))
+            }
+            // MKV holds every codec; the chosen file type is made from it.
+            addAll(listOf("--merge-output-format", if (o.container == "mkv") "mkv" else "${o.container}/mkv"))
             if (o.subtitles) add("--embed-subs")
         }
     }

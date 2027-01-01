@@ -136,6 +136,7 @@ class ScreenshotTest {
         Nav.download.value = listOf(s[8]); sheet("03_indir_menusu"); Nav.download.value = listOf(s[1]); sheet("03b_indirilmis"); Nav.download.value = s; sheet("03c_toplu"); click(tx("Cover", "Kapak"), ShadowDialog.getLatestDialog().window!!.decorView); sheet("03f_kapak"); Nav.download.value = null
         Nav.menu.value = MenuFor(s[1]); sheet("03d_parca_menusu"); Nav.menu.value = null
         Nav.download.value = listOf(s[8].online(Kind.VIDEO)); settle(900); click(tx("More options", "Diğer seçenekler"), ShadowDialog.getLatestDialog().window!!.decorView); sheet("03e_video_secenekleri"); Nav.download.value = null; settle(900)
+        cutClip(s[8].online(Kind.VIDEO))
         Nav.playerOpen.value = true; shot("04_calar")
         dragBands(); Store.settings { it.copy(eq = Eq()) }
         equalizer("04c_ekolayzer_rock") { it.copy(on = true, gains = EQ_PRESETS.first { p -> p.first == "Rock" }.second) }
@@ -217,6 +218,45 @@ class ScreenshotTest {
     }
 
     /** Dragging must move the band; pulling down must not close the menu. */
+    /** The clip editor with pictures on its timeline; a finger drags both ends and then the middle. */
+    private fun cutClip(t: Track) {
+        val stream = com.tkplay.mobile.engine.Stream("https://example.com/v.mp4", emptyMap(), "18", false)
+        @Suppress("UNCHECKED_CAST")
+        val cache = com.tkplay.mobile.engine.Engine::class.java.getDeclaredField("cache").apply { isAccessible = true }.get(com.tkplay.mobile.engine.Engine) as MutableMap<String, Pair<Long, com.tkplay.mobile.engine.Resolved>>
+        cache[t.webUrl!!] = System.currentTimeMillis() to com.tkplay.mobile.engine.Resolved(t, stream, mapOf(360 to com.tkplay.mobile.engine.Resolved.Video(stream, true)))
+        val source = org.robolectric.shadows.util.DataSource.toDataSource(stream.url, stream.headers)
+        for (i in 0 until 8) {
+            val b = Bitmap.createBitmap(200, 112, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(b).apply {
+                drawColor(android.graphics.Color.HSVToColor(floatArrayOf(i * 45f, 0.6f, 0.8f)))
+                drawCircle(40f + i * 17, 56f, 26f, android.graphics.Paint().apply { color = android.graphics.Color.WHITE })
+            }
+            org.robolectric.shadows.ShadowMediaMetadataRetriever.addScaledFrame(source, (t.seconds * (i + 0.5) / 8 * 1e6).toLong(), 200, 200, b)
+        }
+        Nav.download.value = listOf(t); settle(900)
+        val view = ShadowDialog.getLatestDialog().window!!.decorView
+        click(tx("Clip", "Klip"), view); settle(900); Thread.sleep(600); sheet("03g_klip")
+        val root = find(view) as androidx.compose.ui.node.RootForTest
+        fun node(n: SemanticsNode, name: String): SemanticsNode? = if (n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(name) == true) n else n.children.firstNotNullOfOrNull { node(it, name) }
+        val left = node(root.semanticsOwner.rootSemanticsNode, tx("Start of the clip", "Klibin başı"))!!.boundsInWindow
+        val right = node(root.semanticsOwner.rootSemanticsNode, tx("End of the clip", "Klibin sonu"))!!.boundsInWindow
+        val pad = 18 * view.resources.displayMetrics.density; val width = right.right - left.left - 2 * pad; val y = left.center.y
+        fun drag(from: Float, to: Float) {
+            val down = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float) { android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, y, 0).let { view.dispatchTouchEvent(it); it.recycle() }; settle(16) }
+            send(android.view.MotionEvent.ACTION_DOWN, from)
+            for (i in 1..20) send(android.view.MotionEvent.ACTION_MOVE, from + (to - from) * i / 20)
+            send(android.view.MotionEvent.ACTION_UP, to); settle(300)
+        }
+        fun x(part: Double) = left.left + pad + (width * part).toFloat()
+        drag(x(0.0) - 8, x(0.25) - 8); drag(x(1.0) + 8, x(0.75) + 8); drag(x(0.5), x(0.6)); sheet("03h_klip_secildi")
+        click(tx("Download clip", "Klibi indir"), view); settle(900)
+        val d = Store.now.downloads.single { it.clip != null }; println("KLİP: ${d.clip} ${d.track.title}")
+        assertEquals(t.seconds * 0.35, d.clip!!.from, 2.0); assertEquals(t.seconds * 0.5, d.clip!!.length, 2.0); assertEquals(Kind.VIDEO, d.kind)
+        Store.update { s -> s.copy(downloads = s.downloads.filter { it.clip == null }) }
+        Nav.download.value = null; settle(900)
+    }
+
     private fun dragBands() {
         click("EQ"); sheet("04b_ekolayzer_kapali") // Positions are known only after drawing.
         val view = ShadowDialog.getLatestDialog().window!!.decorView

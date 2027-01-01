@@ -800,6 +800,11 @@ pub async fn fetch_track_lyrics(
         }
     }
 
+    // The times of the whole song's lyrics don't fit a clip.
+    if custom_query.is_none() && source_url.is_some_and(crate::models::is_clip_url) {
+        return Err(tx!("Lyrics aren't shown for clips, because their times belong to the whole song.", "Kliplerde söz gösterilmez, çünkü zamanlar şarkının tamamına göre."));
+    }
+
     // 2. Try fast synced lyrics directly from the internet (LRCLIB)
     let query = custom_query
         .map(str::trim)

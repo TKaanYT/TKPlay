@@ -34,7 +34,8 @@ The app is in English and Turkish. It follows your Windows language, and you can
 
 ## Features
 
-- **Downloader.** Search or paste a link, pick audio, video or only the cover picture, quality, aspect ratio and subtitles. Downloads run in a queue you can pause and resume.
+- **Downloader.** Search or paste a link, pick audio, video or only the cover picture, quality, codec (H.264, H.265, VP9 or AV1), aspect ratio and subtitles. Downloads run in a queue you can pause and resume.
+- **Clips.** Choose a part of a video on a timeline and download only that part, as a video or as sound.
 - **Spotify, Deezer, Apple Music and Tidal lists.** Paste a public playlist, album, artist or song link. These sites lock their audio, so TKPlay reads the song names, finds each song on YouTube and downloads that. Songs that aren't on YouTube are listed with a warning and a copy button.
 - **Player.** Local folders, mixed playlists and online streaming in one place, with synced lyrics, cover art, shuffle and repeat.
 - **Built-in browser.** Tabs, private tabs, ad blocking, your own scripts, and one click to grab the media on a page.

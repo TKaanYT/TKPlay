@@ -1964,7 +1964,7 @@ pub fn humanize_yt_dlp_error(raw: &str) -> String {
     if lower.contains("timed out") || lower.contains("connection") || lower.contains("getaddrinfo") {
         return tx!("The connection timed out. Check your internet and try again.", "İnternet bağlantısı zaman aşımına uğradı. Bağlantınızı kontrol edip tekrar deneyin.");
     }
-    if lower.contains("http error 403") || lower.contains("429") {
+    if lower.contains("http error 403") || lower.contains("returned 403") || lower.contains("429") {
         return tx!("The site is blocking access for now (403/429). Update the yt-dlp engine in Settings and try again.", "Site geçici erişim kısıtlaması (403/429) uyguladı. Ayarlar'dan yt-dlp motorunu güncelleyip tekrar deneyin.");
     }
     let clean = raw

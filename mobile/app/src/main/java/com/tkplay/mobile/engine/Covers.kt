@@ -53,7 +53,7 @@ object Covers {
     }.getOrNull()
 
     /** Videos outside YouTube often come without a picture; the video's own page has it. */
-    private suspend fun find(t: Track): Pair<ByteArray, String>? = addresses(t).firstNotNullOfOrNull(::fetch)
+    internal suspend fun find(t: Track): Pair<ByteArray, String>? = addresses(t).firstNotNullOfOrNull(::fetch)
         ?: runCatching { Engine.resolve(t.webUrl!!, t.referer).track.thumb }.getOrNull()?.let(::fetch)
 
     fun save(context: Context, tracks: List<Track>, folder: String = "") {
